@@ -483,10 +483,27 @@ const setListingVerification = createServerFn({ method: "POST" })
         .select({
           verificationStatus: table.verificationStatus,
           productAccountDid: table.productAccountDid,
+          heroImageUrl: table.heroImageUrl,
+          listingType: table.listingType,
         })
         .from(table)
         .where(eq(table.id, data.listingId))
         .limit(1);
+
+      /**
+       * The listing form requires a hero, but records written straight to a PDS skip
+       * the form, so review is where the requirement is enforced. Games come from
+       * atmosphere.games, not our form, and are exempt.
+       */
+      if (
+        data.status === "verified" &&
+        beforeRow != null &&
+        beforeRow.verificationStatus !== "verified" &&
+        beforeRow.listingType !== "game" &&
+        !httpsListingImageUrlOrNull(beforeRow.heroImageUrl)
+      ) {
+        throw new Error("A hero image is required to verify a listing.");
+      }
 
       priorVerificationStatus = beforeRow?.verificationStatus ?? undefined;
       priorProductAccountDid = beforeRow?.productAccountDid ?? undefined;

@@ -114,6 +114,9 @@ type DashboardData = Awaited<ReturnType<typeof adminApi.getAdminDashboard>>;
 type UnverifiedRow = DashboardData["unverified"][number];
 type ResubmittedRow = DashboardData["resubmittedAfterRejection"][number];
 
+const MISSING_HERO_REJECTION_REASON =
+  "Please add a hero image: wide 16:9 (at least 1600×900) with the product name readable and the subject centered. Edit the listing on atstore.fyi to upload one, then it will come back for review.";
+
 function formatRejectionDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -146,6 +149,8 @@ function ListingReviewCard({
   /** Set when Reject is pressed without a reason, so the field explains what's missing. */
   const [missingReason, setMissingReason] = useState(false);
   const reason = rejectDraft[row.id]?.trim() ?? "";
+  /** Mirrors the server check in `setListingVerification`. */
+  const missingHero = !row.heroImageUrl && row.listingType !== "game";
 
   return (
     <Card style={styles.card} size="lg">
@@ -154,6 +159,33 @@ function ListingReviewCard({
       ) : null}
       <CardBody>
         <Flex direction="column" style={styles.cardBody}>
+          {missingHero ? (
+            <Alert
+              variant="warning"
+              title="No hero image"
+              style={styles.priorRejectionAlert}
+            >
+              <Flex direction="column" gap="md" align="start">
+                <Text size="sm" variant="secondary">
+                  A hero image is required, so this listing can&apos;t be
+                  verified until the owner adds one.
+                </Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    setMissingReason(false);
+                    setRejectDraft((prev) => ({
+                      ...prev,
+                      [row.id]: MISSING_HERO_REJECTION_REASON,
+                    }));
+                  }}
+                >
+                  Use as rejection reason
+                </Button>
+              </Flex>
+            </Alert>
+          ) : null}
           {priorRejection ? (
             <Alert
               variant="warning"
@@ -273,7 +305,7 @@ function ListingReviewCard({
           </Flex>
           <Flex gap="md">
             <Button
-              isDisabled={busy === row.id}
+              isDisabled={busy === row.id || missingHero}
               onPress={async () => {
                 setBusy(row.id);
                 try {
