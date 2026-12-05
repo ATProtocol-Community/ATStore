@@ -390,6 +390,7 @@ function ProductPage() {
           productId={productId}
           productSlug={productSlug}
           hasCompatibleApps={page.relatedByLexicon.length > 0}
+          teamProfiles={page.team}
         />
       </div>
 

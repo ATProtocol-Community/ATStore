@@ -87,6 +87,14 @@
         "uri": { "type": "string", "maxLength": 2048 }
       }
     },
+    "listingTeamMemberRow": {
+      "type": "object",
+      "required": ["did"],
+      "properties": {
+        "did": { "type": "string", "format": "did" },
+        "role": { "type": "string", "maxLength": 640 }
+      }
+    },
     "listingDetailResponse": {
       "type": "object",
       "required": [
@@ -146,6 +154,14 @@
           "items": {
             "type": "ref",
             "ref": "#listingLinkRow"
+          }
+        },
+        "team": {
+          "type": "array",
+          "description": "People behind the listing, in display order.",
+          "items": {
+            "type": "ref",
+            "ref": "#listingTeamMemberRow"
           }
         }
       }

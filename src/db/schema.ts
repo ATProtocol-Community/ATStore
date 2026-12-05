@@ -2,7 +2,10 @@ import type {
   GameDetails,
   ListingType,
 } from "#/lib/atproto/game-define-record";
-import type { ListingLink } from "#/lib/atproto/listing-record";
+import type {
+  ListingLink,
+  ListingTeamMember,
+} from "#/lib/atproto/listing-record";
 import type { StoreListingPageSnapshotPayload } from "#/lib/listing-page-snapshot.types";
 import type { DirectoryOAuthLexiconHubData } from "#/lib/oauth-lexicon-hub.types";
 import type { OAuthAuthProbeReport } from "#/lib/oauth-listing-auth-probe";
@@ -216,6 +219,14 @@ export const storeListings = pgTable(
       .$type<Array<ListingLink>>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    /**
+     * Mirror of `fyi.atstore.listing.detail#main.properties.team` — the people
+     * behind the listing (`{ did, role? }`). Profiles are resolved into the page snapshot.
+     */
+    team: jsonb("team")
+      .$type<Array<ListingTeamMember>>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     atUri: text("at_uri"),
     repoDid: text("repo_did"),
     rkey: text("rkey"),
@@ -353,6 +364,10 @@ export const storeListings = pgTable(
     gameDefinePriorAtUrisIdx: index(
       "store_listings_game_define_prior_at_uris_idx",
     ).using("gin", table.gameDefinePriorAtUris),
+    teamIdx: index("store_listings_team_idx").using(
+      "gin",
+      sql`${table.team} jsonb_path_ops`,
+    ),
   }),
 );
 

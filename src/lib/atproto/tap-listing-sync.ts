@@ -17,7 +17,9 @@ import {
   LISTING_LINK_LABEL_MAX_LENGTH,
   LISTING_LINK_MAX_COUNT,
   LISTING_LINK_URL_MAX_LENGTH,
+  LISTING_TEAM_MAX_COUNT,
   normalizeListingLinks,
+  normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
 import { COLLECTION, GAMES_NSID } from "#/lib/atproto/nsids";
 import { resolveAtprotoPdsBaseUrl } from "#/lib/atproto/resolve-atproto-pds";
@@ -114,6 +116,18 @@ const listingLinkLexicon = z.object({
     }),
 });
 
+const listingTeamMemberLexicon = z.object({
+  did: z.string().trim().min(1).max(2048),
+  role: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((s) => {
+      if (s == null) return;
+      const t = String(s).trim();
+      return t || undefined;
+    }),
+});
+
 const listingBodySchema = z.object({
   slug: z.string().min(1),
   name: z.string(),
@@ -148,6 +162,10 @@ const listingBodySchema = z.object({
       message: "migratedFromAtUri must be an at:// URI",
     }),
   links: z.array(listingLinkLexicon).max(LISTING_LINK_MAX_COUNT).optional(),
+  team: z
+    .array(listingTeamMemberLexicon)
+    .max(LISTING_TEAM_MAX_COUNT)
+    .optional(),
   game: z
     .union([z.string(), z.null()])
     .optional()
@@ -278,6 +296,10 @@ export function tryParseListingDetailRecord(
       ),
     );
     if (normalized.length > 0) rec.links = normalized;
+  }
+  if (d.team?.length) {
+    const team = normalizeListingTeam(d.team);
+    if (team.length > 0) rec.team = team;
   }
   return { ok: true, record: rec };
 }
@@ -599,6 +621,7 @@ export async function upsertDirectoryListingFromTap(input: {
 
   const migratedFromAtUri = record.migratedFromAtUri?.trim() ?? null;
   const links = normalizeListingLinks(record.links ?? null);
+  const team = normalizeListingTeam(record.team ?? null);
 
   try {
     await db
@@ -621,6 +644,7 @@ export async function upsertDirectoryListingFromTap(input: {
         verificationStatus,
         appTags,
         links,
+        team,
         productAccountDid: productDid,
         productAccountHandle,
         migratedFromAtUri,
@@ -646,6 +670,7 @@ export async function upsertDirectoryListingFromTap(input: {
           verificationStatus,
           appTags,
           links,
+          team,
           productAccountDid: productDid,
           productAccountHandle,
           migratedFromAtUri,

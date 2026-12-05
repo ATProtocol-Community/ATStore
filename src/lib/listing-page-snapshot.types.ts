@@ -98,6 +98,15 @@ export type SnapshotProductUpdate = {
   coverImageUrl: string | null;
 };
 
+/** A `team` entry with its Bluesky profile resolved at snapshot time. */
+export type SnapshotTeamMember = {
+  did: string;
+  role: string | null;
+  handle: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+};
+
 export type StoreListingPageSnapshotPayload = {
   version: typeof LISTING_PAGE_SNAPSHOT_VERSION;
   isStoreManaged: boolean;
@@ -114,4 +123,6 @@ export type StoreListingPageSnapshotPayload = {
   relatedInCategory: Array<SnapshotListingCard>;
   relatedByLexicon: Array<SnapshotListingCard>;
   ecosystemChildren: Array<DirectoryCategoryTreeNode> | null;
+  /** Absent on snapshots built before the team section shipped. */
+  team?: Array<SnapshotTeamMember>;
 };

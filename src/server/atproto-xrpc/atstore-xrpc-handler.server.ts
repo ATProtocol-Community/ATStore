@@ -1,5 +1,8 @@
 import type { DirectoryListingCardXrpc } from "#/integrations/tanstack-query/api-directory-listings.functions";
-import type { ListingLink } from "#/lib/atproto/listing-record";
+import type {
+  ListingLink,
+  ListingTeamMember,
+} from "#/lib/atproto/listing-record";
 
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
@@ -217,6 +220,7 @@ function verifiedListingDetailSelect(table: typeof schema.storeListings) {
     ...LEGACY_DETAIL_SQL,
     appTags: table.appTags,
     links: table.links,
+    team: table.team,
     listingType: table.listingType,
     createdAt: table.createdAt,
     updatedAt: table.updatedAt,
@@ -227,6 +231,7 @@ type VerifiedListingDetailRowForXrpc = Parameters<
   (typeof directoryListingXrpcHelpers)["toListingCardXrpc"]
 >[0] & {
   links: unknown;
+  team: unknown;
   repoDid: string | null;
   migratedFromAtUri: string | null;
   productAccountDid: string | null;
@@ -240,8 +245,12 @@ type VerifiedListingDetailRowForXrpc = Parameters<
 };
 
 async function listingDetailXrpcPayload(row: VerifiedListingDetailRowForXrpc) {
-  const { toListingCardXrpc, computeIsStoreManaged, normalizeListingLinks } =
-    directoryListingXrpcHelpers;
+  const {
+    toListingCardXrpc,
+    computeIsStoreManaged,
+    normalizeListingLinks,
+    normalizeListingTeam,
+  } = directoryListingXrpcHelpers;
 
   const listing = listingCardXrpcJson(toListingCardXrpc(row));
   const isStoreManaged = await computeIsStoreManaged(row);
@@ -266,6 +275,7 @@ async function listingDetailXrpcPayload(row: VerifiedListingDetailRowForXrpc) {
       ...(link.label ? { label: link.label } : {}),
       uri: link.url,
     })),
+    team: normalizeListingTeam(row.team as Array<ListingTeamMember> | null),
   };
 }
 
