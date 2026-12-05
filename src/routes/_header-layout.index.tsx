@@ -506,6 +506,31 @@ function HomePage() {
         </ol>
       </ShelfSection>
 
+      {data.spaces.listings.length > 0 ? (
+        <ShelfSection>
+          <SectionHeader
+            title="Built for Spaces"
+            description="Apps using Spaces, the AT Protocol’s new permissioned data, to share records with just the people you choose."
+            action={
+              <MoreLink to="/apps" search={{ has: "spaces" }}>
+                {data.spaces.total > data.spaces.listings.length
+                  ? `All ${formatApps(data.spaces.total)}`
+                  : "Browse"}
+              </MoreLink>
+            }
+          />
+          <ul role="list" {...stylex.props(styles.plainList, styles.cards)}>
+            {data.spaces.listings.map((listing) => (
+              <li key={listing.id} {...stylex.props(styles.cardItem)}>
+                <div {...stylex.props(styles.cardItemInner)}>
+                  <ListingCard listing={listing} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </ShelfSection>
+      ) : null}
+
       <ShelfSection>
         <SectionHeader
           title="Browse by interest"
