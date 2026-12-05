@@ -5,6 +5,7 @@ import {
   isSpaceScopeToken,
   parseSpacePermissionSetEntry,
   parseSpaceScopeToken,
+  summarizeListingSpaces,
 } from "./oauth-space-scopes";
 
 describe("isSpaceScopeToken", () => {
@@ -82,5 +83,79 @@ describe("describeSpaceScope", () => {
     expect(parsed && describeSpaceScope(parsed)).toBe(
       "Permissioned space · com.atmoboards.forum · spaces you belong to · read own · manage update",
     );
+  });
+});
+
+type ScopeRow = Parameters<
+  typeof summarizeListingSpaces
+>[0]["scopeHumanReadable"][number];
+
+function resolvedSet(nsid: string, extra: Record<string, unknown>): ScopeRow {
+  return {
+    token: `include:${nsid}`,
+    description: "",
+    includePermissionSet: {
+      resolved: true,
+      nsid,
+      sourceKind: "remote",
+      sourceUrl: "https://example.com",
+      structuredLines: [],
+      ...extra,
+    },
+  };
+}
+
+describe("summarizeListingSpaces", () => {
+  it("returns null when the client asks for no spaces", () => {
+    expect(
+      summarizeListingSpaces({
+        oauthClientScopesDistinct: ["atproto", "repo:app.bsky.feed.post"],
+        clientScopeRawLine: null,
+        scopeHumanReadable: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("collects direct tokens and permission-set grants, concrete types first", () => {
+    const summary = summarizeListingSpaces({
+      oauthClientScopesDistinct: [],
+      clientScopeRawLine:
+        "atproto space:*?action=read_self include:at.secretsky.permissions",
+      scopeHumanReadable: [
+        resolvedSet("at.secretsky.permissions", {
+          spaceGrants: [
+            {
+              spaceType: "at.secretsky.feed",
+              authority: "*",
+              collections: ["at.secretsky.post"],
+              actions: ["read", "create"],
+              manage: [],
+            },
+          ],
+        }),
+      ],
+    });
+    expect(
+      summary?.grants.map((g) => [g.spaceType, g.viaPermissionSet]),
+    ).toEqual([
+      ["at.secretsky.feed", "at.secretsky.permissions"],
+      ["*", null],
+    ]);
+  });
+
+  it("flags legacy bundles that use spaces without recorded grants", () => {
+    const summary = summarizeListingSpaces({
+      oauthClientScopesDistinct: ["atproto", "include:com.example.perms"],
+      clientScopeRawLine: null,
+      scopeHumanReadable: [
+        resolvedSet("com.example.perms", {
+          structuredLines: ["Technical permission", "resource: space."],
+        }),
+      ],
+    });
+    expect(summary).toEqual({
+      grants: [],
+      unspecifiedPermissionSets: ["com.example.perms"],
+    });
   });
 });

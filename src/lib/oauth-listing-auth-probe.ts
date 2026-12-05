@@ -16,6 +16,7 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import type { PermissionGrantStructuredLine } from "./oauth-permission-grant-ui";
+import type { ParsedSpaceScope } from "./oauth-space-scopes";
 
 import {
   PERMISSION_GRANT_ACCOUNT_RELATED_HEADING,
@@ -963,6 +964,8 @@ export type PermissionLexiconLookup =
       title?: string;
       detail?: string;
       structuredLines: Array<PermissionGrantStructuredLine>;
+      /** `resource: "space"` entries in the bundle (absent on probes before Spaces support). */
+      spaceGrants?: Array<ParsedSpaceScope>;
     }
   | {
       resolved: false;
@@ -1150,6 +1153,13 @@ async function resolveIncludedPermissionLexicon(
     title: bundleMain.title,
     detail: bundleMain.detail,
     structuredLines,
+    spaceGrants: Array.isArray(perms)
+      ? perms.flatMap((row) =>
+          row && typeof row === "object" && !Array.isArray(row)
+            ? (parseSpacePermissionSetEntry(row as JsonRecord) ?? [])
+            : [],
+        )
+      : [],
   };
   lookupCache.set(nsid, out);
   return out;

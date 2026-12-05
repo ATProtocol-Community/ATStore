@@ -19,11 +19,13 @@ import {
   getAppTagLinkOptions,
 } from "../../../lib/app-tag-metadata";
 import { isGameOnlyListing } from "../../../lib/game-listing";
+import { summarizeListingSpaces } from "../../../lib/oauth-space-scopes";
 import { FundingPopoverChip } from "../../funding-popover-chip";
 import { GameFactRows } from "../../GameDetailsPanel";
 import { GermNetworkBadge } from "../../GermNetworkBadge";
 import { ListingOAuthScopesPopoverChip } from "../../ListingOAuthScopesPopoverChip";
 import { listingOAuthScopesPopoverChipShouldRender } from "../../ListingOAuthScopesPopoverChip.logic";
+import { ListingSpacesChip } from "../../ListingSpacesChip";
 import {
   formatListingDate,
   getCategoryDisplayLabel,
@@ -118,6 +120,9 @@ export function ListingSidebar({
     listingOAuthScopesPopoverChipShouldRender({
       oauthProbe: listing.oauthProbe,
     });
+  const supportsSpaces =
+    listing.oauthProbe != null &&
+    summarizeListingSpaces(listing.oauthProbe) != null;
   const germHref = listing.germDmHref?.trim() || null;
   const hasSource = listing.links.some((link) => link.type === "source");
   const hasDonate = listing.links.some((link) => link.type === "donate");
@@ -210,14 +215,22 @@ export function ListingSidebar({
             ))}
           </DetailRow>
         ) : null}
-        {showScopes && website ? (
+        {(showScopes && website) || supportsSpaces ? (
           <DetailRow term="Permissions">
-            <ListingOAuthScopesPopoverChip
-              oauthProbe={listing.oauthProbe}
-              storefrontUrl={website}
-              devListingId={listing.id}
-              devListingSlug={productSlug}
-            />
+            {supportsSpaces ? (
+              <ListingSpacesChip
+                oauthProbe={listing.oauthProbe}
+                productName={listing.name}
+              />
+            ) : null}
+            {showScopes && website ? (
+              <ListingOAuthScopesPopoverChip
+                oauthProbe={listing.oauthProbe}
+                storefrontUrl={website}
+                devListingId={listing.id}
+                devListingSlug={productSlug}
+              />
+            ) : null}
           </DetailRow>
         ) : null}
         {hasSource || hasDonate || showFunding || germHref ? (
