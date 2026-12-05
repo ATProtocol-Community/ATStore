@@ -7,7 +7,10 @@ import { shadow } from "../design-system/theme/shadow.stylex";
 interface HeroImageProps {
   src: string;
   alt: string;
-  /** `wide` is the 16:7 listing-page frame (16:9 on phones); `fill` covers its parent. */
+  /**
+   * `wide` is the 16:9 listing-page frame, matching the crop heroes are
+   * uploaded at so none of the image is cut off; `fill` covers its parent.
+   */
   layout?: "wide" | "fill";
   style?: stylex.StyleXStyles;
 }
@@ -16,7 +19,7 @@ const styles = stylex.create({
   frame: {
     borderRadius: { default: 16, [breakpoints.md]: 24 },
     overflow: "hidden",
-    aspectRatio: { default: "16 / 9", [breakpoints.md]: "16 / 7" },
+    aspectRatio: "16 / 9",
     backgroundColor: uiColor.component1,
     boxShadow: shadow.md,
     position: "relative",
