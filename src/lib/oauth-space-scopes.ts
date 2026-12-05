@@ -8,7 +8,13 @@
  * Client-safe (no Node imports) so the browse filter, home page, and probe can share it.
  */
 
-import { atprotoPermissionScopeResource } from "./oauth-scope-include-parse";
+import type { SummaryScopeHumanRow } from "./oauth-listing-auth-probe";
+
+import { PERMISSION_GRANT_SPACES_HEADING } from "./oauth-permission-grant-ui";
+import {
+  atprotoPermissionScopeResource,
+  parseIncludeScopeToken,
+} from "./oauth-scope-include-parse";
 
 export const SPACE_SCOPE_RESOURCE = "space" as const;
 
@@ -101,11 +107,101 @@ export function describeSpaceAuthority(authority: string): string {
 
 /** One-line storefront summary for a `space:` token. */
 export function describeSpaceScope(scope: ParsedSpaceScope): string {
+  return `Permissioned space · ${describeSpaceType(scope.spaceType)} · ${describeSpaceAuthority(scope.authority)} · ${describeSpaceGrantAccess(scope)}`;
+}
+
+/** A space grant plus the `include:` permission set it came from (null = direct `space:` token). */
+export interface ListingSpaceGrant extends ParsedSpaceScope {
+  viaPermissionSet: string | null;
+}
+
+export interface ListingSpacesSummary {
+  /** Concrete space types first, then `*` grants. */
+  grants: Array<ListingSpaceGrant>;
+  /** Permission sets that use spaces but were probed before we recorded which ones. */
+  unspecifiedPermissionSets: Array<string>;
+}
+
+/** Bundle lines written before `spaceGrants` existed: our heading, or the generic fallback. */
+const LEGACY_SPACE_BUNDLE_LINES: ReadonlySet<string> = new Set([
+  PERMISSION_GRANT_SPACES_HEADING,
+  "resource: space.",
+]);
+
+function clientScopeTokens(probe: {
+  oauthClientScopesDistinct: ReadonlyArray<string>;
+  clientScopeRawLine: string | null;
+}): Array<string> {
+  if (probe.oauthClientScopesDistinct.length > 0) {
+    return [...probe.oauthClientScopesDistinct];
+  }
+  return (probe.clientScopeRawLine ?? "")
+    .replaceAll("\u00A0", " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
+ * How a listing's OAuth client uses ATProto Spaces, or null when it doesn't. Mirrors
+ * `sqlProbeRequestsSpaces` (server): direct tokens come only from the app's own client
+ * metadata — never the authorization server's `scopes_supported`.
+ */
+export function summarizeListingSpaces(probe: {
+  oauthClientScopesDistinct: ReadonlyArray<string>;
+  clientScopeRawLine: string | null;
+  scopeHumanReadable: ReadonlyArray<SummaryScopeHumanRow>;
+}): ListingSpacesSummary | null {
+  const grants: Array<ListingSpaceGrant> = [];
+  for (const token of clientScopeTokens(probe)) {
+    const parsed = parseSpaceScopeToken(token);
+    if (parsed) grants.push({ ...parsed, viaPermissionSet: null });
+  }
+
+  const unspecified = new Set<string>();
+  for (const row of probe.scopeHumanReadable) {
+    if (!("includePermissionSet" in row)) continue;
+    const set = row.includePermissionSet;
+    const nsid = parseIncludeScopeToken(row.token)?.nsid ?? set.nsid;
+    if (set.spaceGrants) {
+      for (const grant of set.spaceGrants) {
+        grants.push({ ...grant, viaPermissionSet: nsid });
+      }
+    } else if (
+      set.structuredLines.some(
+        (line) =>
+          typeof line === "string" && LEGACY_SPACE_BUNDLE_LINES.has(line),
+      )
+    ) {
+      unspecified.add(nsid);
+    }
+  }
+
+  if (grants.length === 0 && unspecified.size === 0) return null;
+
+  const seen = new Set<string>();
+  const unique = grants.filter((grant) => {
+    const key = JSON.stringify(grant);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    grants: unique.toSorted(
+      (a, b) =>
+        Number(a.spaceType === "*") - Number(b.spaceType === "*") ||
+        a.spaceType.localeCompare(b.spaceType),
+    ),
+    unspecifiedPermissionSets: [...unspecified].toSorted(),
+  };
+}
+
+/** `read`, `create`… for display; empty `actions` means all four. */
+export function describeSpaceGrantAccess(grant: ParsedSpaceScope): string {
   const actions =
-    scope.actions.length > 0
-      ? scope.actions.map((a) => (a === "read_self" ? "read own" : a))
+    grant.actions.length > 0
+      ? grant.actions.map((a) => (a === "read_self" ? "read own" : a))
       : ["read", "create", "update", "delete"];
   const manage =
-    scope.manage.length > 0 ? ` · manage ${scope.manage.join(", ")}` : "";
-  return `Permissioned space · ${describeSpaceType(scope.spaceType)} · ${describeSpaceAuthority(scope.authority)} · ${actions.join(", ")}${manage}`;
+    grant.manage.length > 0 ? ` · manage ${grant.manage.join(", ")}` : "";
+  return `${actions.join(", ")}${manage}`;
 }
