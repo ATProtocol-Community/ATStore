@@ -1955,7 +1955,6 @@ export function ProductListingForm({
                 <div key={row.id} {...stylex.props(styles.linkRow)}>
                   <div {...stylex.props(styles.teamActor)}>
                     <UserHandleAutocomplete
-                      size="md"
                       aria-label="Team member's Bluesky handle"
                       placeholder="handle.bsky.social"
                       value={row.actor}
