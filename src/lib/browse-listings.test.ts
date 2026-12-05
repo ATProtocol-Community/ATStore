@@ -33,6 +33,7 @@ function listing(overrides: Partial<BrowseListing>): BrowseListing {
     hasAtUri: true,
     hasSourceLink: false,
     acceptsDonations: false,
+    supportsSpaces: false,
     ...overrides,
   };
 }
@@ -128,6 +129,16 @@ describe("listingMatchesFilters", () => {
     expect(match({ tag: "social,events", has: "open-source" })).toEqual([
       "Smoke Signal",
     ]);
+  });
+
+  it("filters to apps that support Spaces", () => {
+    const forum = listing({ name: "Forum", supportsSpaces: true });
+    const filters = getBrowseFilters(validateBrowseSearch({ has: "spaces" }));
+    expect(
+      [...all, forum]
+        .filter((l) => listingMatchesFilters(l, filters))
+        .map((l) => l.name),
+    ).toEqual(["Forum"]);
   });
 
   it("matches tags by slug", () => {

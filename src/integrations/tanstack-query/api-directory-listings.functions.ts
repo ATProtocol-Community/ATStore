@@ -84,6 +84,7 @@ import {
   computeOAuthLexiconHubData,
   getOAuthLexiconHubSnapshot,
 } from "#/lib/oauth-lexicon-hub-snapshot.server";
+import { PERMISSION_GRANT_SPACES_HEADING } from "#/lib/oauth-permission-grant-ui";
 import { oauthClientDistinctTokensFromPublishedScopeLine } from "#/lib/oauth-scope-include-parse";
 import {
   compareOAuthLexiconKeysForDisplayOrder,
@@ -183,6 +184,27 @@ const storeListingLegacyDetailColumns = {
 function listingPublicWhere(table: typeof dbSchema.storeListings, extra?: SQL) {
   const pub = eq(table.verificationStatus, "verified");
   return extra ? and(pub, extra) : pub;
+}
+
+/**
+ * The listing's own OAuth client asks for ATProto Spaces (permissioned data): a `space:…` token
+ * in its published client `scope` line, or an `include:` permission set with a
+ * `resource: "space"` entry. Deliberately ignores `oauth_scopes_distinct`, which also merges the
+ * authorization server's `scopes_supported` — a Spaces-capable PDS would flag every app.
+ *
+ * Bundle rows probed before the probe knew about spaces fell through to the generic
+ * "Technical permission" heading followed by a `resource: space.` line, so match that too.
+ */
+function sqlProbeRequestsSpaces(
+  probe: typeof dbSchema.storeListingOAuthProbes,
+): SQL<boolean> {
+  const bundleLines =
+    "$.summary.scopeHumanReadable[*].includePermissionSet.structuredLines[*]";
+  const spaceBundlePath = `${bundleLines} ? (@ == ${JSON.stringify(PERMISSION_GRANT_SPACES_HEADING)} || @ == "resource: space.")`;
+  return sql<boolean>`(
+    coalesce(${probe.clientScopeRawLine} ~* '(^|\\s)space:', false)
+    or coalesce(${probe.reportJson} @? ${spaceBundlePath}::jsonpath, false)
+  )`;
 }
 
 /** Verified public listings exposed over directory XRPC — must have a published listing.detail AT URI. */
@@ -810,6 +832,11 @@ export interface DirectoryHomePageData {
   };
   /** Data producers whose records are used by the most apps. */
   dataProducers: Array<DirectoryHomeDataProducer>;
+  /** Apps whose OAuth client asks for ATProto Spaces (permissioned data). */
+  spaces: {
+    total: number;
+    listings: Array<DirectoryListingCard>;
+  };
 }
 
 const CATEGORY_ACCENTS: Array<CategoryAccent> = [
@@ -1445,6 +1472,7 @@ const HOME_GAME_COUNT = 4;
 const HOME_TAG_COUNT = 16;
 const HOME_DATA_PRODUCER_COUNT = 8;
 const HOME_ICON_STACK_COUNT = 4;
+const HOME_SPACES_COUNT = 4;
 
 function requireCards(
   cards: Array<DirectoryListingCard>,
@@ -2118,6 +2146,7 @@ const getHomePageData = createServerFn({ method: "GET" })
       browseListings,
       configuredHomeHeroRows,
       configuredHomePromoRow,
+      spacesRows,
     ] = await Promise.all([
       context.db
         .select(listingSelect)
@@ -2198,6 +2227,25 @@ const getHomePageData = createServerFn({ method: "GET" })
 
         return row ?? null;
       })(),
+      context.db
+        .select(listingSelect)
+        .from(table)
+        .innerJoin(
+          context.schema.storeListingOAuthProbes,
+          eq(context.schema.storeListingOAuthProbes.storeListingId, table.id),
+        )
+        .where(
+          listingPublicWhere(
+            table,
+            and(
+              sqlProbeRequestsSpaces(context.schema.storeListingOAuthProbes),
+              // `/apps` leaves protocol tooling out; match it so "See all" agrees.
+              sql`not ${sqlCategorySlugsMatchesLike(table.categorySlugs, "protocol/%")}`,
+            ),
+          ),
+        )
+        .orderBy(...orderByPopularListingSort(table))
+        .limit(HOME_SPACES_COUNT),
     ]);
 
     if (recentRows.length === 0) {
@@ -2276,6 +2324,12 @@ const getHomePageData = createServerFn({ method: "GET" })
       dataProducers: buildHomeDataProducers(
         browseListings.filter((listing) => !isProtocolListing(listing)),
       ),
+      spaces: {
+        total: browseListings.filter(
+          (listing) => listing.supportsSpaces && !isProtocolListing(listing),
+        ).length,
+        listings: spacesRows.map((row) => toListingCard(row)),
+      },
     } satisfies DirectoryHomePageData;
   });
 
@@ -2836,6 +2890,7 @@ async function loadBrowseListings(context: {
       createdAt: table.createdAt,
       updatedAt: table.updatedAt,
       oauthLexiconKeys: probe.oauthLexiconKeys,
+      supportsSpaces: sqlProbeRequestsSpaces(probe),
     })
     .from(table)
     .leftJoin(probe, eq(probe.storeListingId, table.id))
@@ -2869,6 +2924,7 @@ async function loadBrowseListings(context: {
       hasAtUri: Boolean(row.atUri?.trim()),
       hasSourceLink: linkTypes.has("source"),
       acceptsDonations: linkTypes.has("donate"),
+      supportsSpaces: row.supportsSpaces === true,
     };
   });
 }

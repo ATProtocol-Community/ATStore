@@ -28,6 +28,9 @@ import {
   PERMISSION_GRANT_RECORDS_LIST_LABEL,
   PERMISSION_GRANT_REMOTE_ACTIONS_HEADING,
   PERMISSION_GRANT_RPC_METHOD_EXPLAINER,
+  PERMISSION_GRANT_SPACES_HEADING,
+  PERMISSION_GRANT_SPACE_MANAGE_LIST_LABEL,
+  PERMISSION_GRANT_SPACE_RECORDS_LIST_LABEL,
   PERMISSION_GRANT_UNRECOGNIZED_ENTRY_HEADING,
 } from "./oauth-permission-grant-ui";
 import {
@@ -37,6 +40,13 @@ import {
   parseRpcScopeForStorefront,
   scopeStringToTokens,
 } from "./oauth-scope-include-parse";
+import {
+  describeSpaceAuthority,
+  describeSpaceScope,
+  describeSpaceType,
+  parseSpacePermissionSetEntry,
+  parseSpaceScopeToken,
+} from "./oauth-space-scopes";
 
 export { oauthClientDistinctTokensFromPublishedScopeLine } from "./oauth-scope-include-parse";
 
@@ -672,6 +682,12 @@ function describeAtprotoScopeToken(token: string): string {
       const attr = positional ?? sp.get("attr");
       return attr ? `Reads identity · ${attr}` : "Reads identity-linked data.";
     }
+    case "space": {
+      const parsed = parseSpaceScopeToken(t);
+      return parsed
+        ? describeSpaceScope(parsed)
+        : "Access to permissioned spaces.";
+    }
     default: {
       return `Technical scope we didn’t summarize: ${token}`;
     }
@@ -873,6 +889,41 @@ function linesForPermissionGrant(
         typeof p.attr === "string" ? p.attr.trim() : "profile-related";
       const detail = raw.endsWith(".") ? raw : `${raw}.`;
       return [PERMISSION_GRANT_IDENTITY_HEADING, detail];
+    }
+    case "space": {
+      const space = parseSpacePermissionSetEntry(p);
+      if (!space) {
+        return [
+          PERMISSION_GRANT_SPACES_HEADING,
+          "Details not spelled out here.",
+        ];
+      }
+      const out: Array<PermissionGrantStructuredLine> = [
+        PERMISSION_GRANT_SPACES_HEADING,
+        `${describeSpaceType(space.spaceType)} · ${describeSpaceAuthority(space.authority)}.`,
+      ];
+      if (space.collections.length > 0) {
+        out.push({
+          kind: "unorderedList",
+          label: PERMISSION_GRANT_SPACE_RECORDS_LIST_LABEL,
+          items: space.collections,
+        });
+      }
+      if (space.actions.length > 0) {
+        out.push({
+          kind: "unorderedList",
+          label: PERMISSION_GRANT_ALLOWED_VERBS_LIST_LABEL,
+          items: space.actions,
+        });
+      }
+      if (space.manage.length > 0) {
+        out.push({
+          kind: "unorderedList",
+          label: PERMISSION_GRANT_SPACE_MANAGE_LIST_LABEL,
+          items: space.manage,
+        });
+      }
+      return out;
     }
     default: {
       return [

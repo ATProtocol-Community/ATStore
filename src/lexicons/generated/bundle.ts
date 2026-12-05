@@ -500,10 +500,10 @@ export const lexicons = [
               items: {
                 type: "string",
                 maxLength: 32,
-                knownValues: ["open-source", "donations", "official"],
+                knownValues: ["spaces", "open-source", "donations", "official"],
               },
               description:
-                "Required extras (all): open-source (has a source link), donations (has a donate link), official (has a product account).",
+                "Required extras (all): spaces (OAuth client requests ATProto Spaces permissioned data), open-source (has a source link), donations (has a donate link), official (has a product account).",
             },
             limit: {
               type: "integer",
