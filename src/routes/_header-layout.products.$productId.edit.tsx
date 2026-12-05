@@ -163,6 +163,7 @@ function EditProductListingPage() {
           categorySlug: values.categorySlug,
           productHandle: values.productHandle,
           links: values.links,
+          team: values.team,
           appTags: values.appTags,
         },
       });
@@ -284,6 +285,7 @@ function EditProductListingPage() {
         iconUrl: listing.iconUrl ?? null,
         screenshotUrls: listing.screenshots ?? [],
         links: listing.links ?? [],
+        team: listing.team ?? [],
         appTags: listing.appTags ?? [],
       }}
       onCancel={navigateAway}

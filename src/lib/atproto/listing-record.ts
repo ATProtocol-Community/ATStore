@@ -90,6 +90,8 @@ export type FyiAtstoreListingDetail = {
   links?: Array<ListingLink>;
   /** `games.atmosphere.define` record describing this listing as a game (atmosphere.games). */
   game?: string;
+  /** People behind the listing (developers, designers, …), each a Bluesky account with a role. */
+  team?: Array<ListingTeamMember>;
 };
 
 /** Max length checks mirror `detail.json`: `links` ≤ 12 entries, label ≤ 100 chars. */
@@ -124,6 +126,52 @@ export function normalizeListingLinks(
     }
     out.push(link);
     if (out.length >= LISTING_LINK_MAX_COUNT) break;
+  }
+  return out;
+}
+
+/** One entry of `fyi.atstore.listing.detail#teamMember`. */
+export type ListingTeamMember = {
+  did: string;
+  /** Free-form role, e.g. "Developer" or "Design". */
+  role?: string;
+};
+
+/** Max length checks mirror `detail.json`: `team` ≤ 24 entries, role ≤ 64 chars. */
+export const LISTING_TEAM_MAX_COUNT = 24;
+export const LISTING_TEAM_ROLE_MAX_LENGTH = 64;
+
+/** Suggested roles for the listing form; any other text is allowed too. */
+export const LISTING_TEAM_ROLE_SUGGESTIONS = [
+  "Developer",
+  "Designer",
+  "Founder",
+  "Maintainer",
+  "Product",
+  "Community",
+  "Support",
+  "Artist",
+  "Writer",
+] as const;
+
+const TEAM_MEMBER_DID_RE = /^did:(plc|web):[a-zA-Z0-9._:%-]{1,2000}$/;
+
+/** Trim, validate DIDs, drop duplicates (first wins) and cap at {@link LISTING_TEAM_MAX_COUNT}. */
+export function normalizeListingTeam(
+  raw: readonly ListingTeamMember[] | null | undefined,
+): Array<ListingTeamMember> {
+  if (!raw?.length) return [];
+  const out: Array<ListingTeamMember> = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    const did = entry?.did?.trim();
+    if (!did || !TEAM_MEMBER_DID_RE.test(did) || seen.has(did)) continue;
+    seen.add(did);
+    const member: ListingTeamMember = { did };
+    const role = entry.role?.trim().replaceAll(/\s+/g, " ");
+    if (role) member.role = role.slice(0, LISTING_TEAM_ROLE_MAX_LENGTH);
+    out.push(member);
+    if (out.length >= LISTING_TEAM_MAX_COUNT) break;
   }
   return out;
 }
@@ -422,6 +470,9 @@ export async function buildListingDetailRecordWithBlobs(
 
   const links = normalizeListingLinks(row.links ?? null);
   if (links.length > 0) record.links = links;
+
+  const team = normalizeListingTeam(row.team ?? null);
+  if (team.length > 0) record.team = team;
 
   /** Only for merged listings — a game-only row's `at_uri` *is* the define record. */
   const game = row.gameDefineAtUri?.trim();

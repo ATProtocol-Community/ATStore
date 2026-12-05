@@ -4,6 +4,7 @@ import { createLink } from "@tanstack/react-router";
 import { BadgeCheck, Info } from "lucide-react";
 
 import type { DirectoryListingDetail } from "../../../integrations/tanstack-query/api-directory-listings.functions";
+import type { SnapshotTeamMember } from "../../../lib/listing-page-snapshot.types";
 
 import { Button } from "../../../design-system/button";
 import { uiColor } from "../../../design-system/theme/color.stylex";
@@ -39,6 +40,7 @@ import {
   PillLink,
   SmallArrowLink,
 } from "./ListingParts";
+import { ListingTeamRow } from "./ListingTeamRow";
 
 const ButtonLink = createLink(Button);
 
@@ -97,11 +99,14 @@ export function ListingSidebar({
   productId,
   productSlug,
   hasCompatibleApps,
+  teamProfiles,
 }: {
   listing: DirectoryListingDetail;
   productId: string;
   productSlug: string;
   hasCompatibleApps: boolean;
+  /** Resolved team profiles from the page snapshot. */
+  teamProfiles?: ReadonlyArray<SnapshotTeamMember>;
 }) {
   const website = listing.externalUrl?.trim() || null;
   const domain = getUrlDomain(website);
@@ -145,6 +150,7 @@ export function ListingSidebar({
             </DetailExternalLink>
           </DetailRow>
         ) : null}
+        <ListingTeamRow team={listing.team} profiles={teamProfiles} />
         {categorySlug ? (
           <DetailRow term="Category">
             <DetailLink to="/apps" search={{ in: categorySlug }}>

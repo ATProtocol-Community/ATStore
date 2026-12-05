@@ -15,8 +15,8 @@ import { Link as AriaLink } from "react-aria-components";
 import { DirectoryListingReviewCard } from "../components/DirectoryListingReviewCard";
 import { GermNetworkBadge } from "../components/GermNetworkBadge";
 import { PersonAvatar } from "../components/shelf/account/PersonAvatar";
+import { ProfileWorkCard } from "../components/shelf/account/ProfileWorkCard";
 import { ListingCard } from "../components/shelf/ListingCard";
-import { ListingRow } from "../components/shelf/ListingRow";
 import { SectionHeader, ShelfSection } from "../components/shelf/Section";
 import { Button } from "../design-system/button";
 import { uiColor } from "../design-system/theme/color.stylex";
@@ -141,13 +141,15 @@ const styles = stylex.create({
     },
     rowGap: 16,
   },
-  rows: {
-    columnGap: 40,
+  workCards: {
+    columnGap: 16,
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [breakpoints.lg]: "repeat(2, minmax(0, 1fr))",
+      [breakpoints.sm]: "repeat(2, minmax(0, 1fr))",
+      [breakpoints.lg]: "repeat(3, minmax(0, 1fr))",
     },
+    rowGap: 16,
   },
   reviews: {
     alignItems: "start",
@@ -345,11 +347,22 @@ function UserProfilePage() {
           {owned.length > 0 ? (
             <span>
               <span {...stylex.props(styles.statValue)}>{owned.length}</span>{" "}
-              {owned.length === 1 ? "product" : "products"}
+              {owned.length === 1 ? "project" : "projects"}
             </span>
           ) : null}
         </div>
       </div>
+
+      {owned.length > 0 ? (
+        <ShelfSection>
+          <SectionHeader title="Work" />
+          <div {...stylex.props(styles.workCards)}>
+            {owned.map((product) => (
+              <ProfileWorkCard key={product.id} listing={product} />
+            ))}
+          </div>
+        </ShelfSection>
+      ) : null}
 
       {favoriteProducts.length > 0 ? (
         <ShelfSection>
@@ -381,28 +394,6 @@ function UserProfilePage() {
                   rating: favorite.rating,
                   reviewCount: favorite.reviewCount,
                   appTags: favorite.appTags,
-                }}
-              />
-            ))}
-          </div>
-        </ShelfSection>
-      ) : null}
-
-      {owned.length > 0 ? (
-        <ShelfSection>
-          <SectionHeader title="Products" />
-          <div {...stylex.props(styles.rows)}>
-            {owned.map((product) => (
-              <ListingRow
-                key={product.id}
-                variant="compact"
-                listing={{
-                  name: product.name,
-                  slug: product.slug,
-                  iconUrl: product.iconUrl,
-                  tagline: product.tagline ?? "",
-                  rating: product.averageRating,
-                  reviewCount: product.reviewCount,
                 }}
               />
             ))}

@@ -53,6 +53,8 @@ export interface AutocompleteInputProps<T extends object>
     Pick<ListBoxProps<T>, "renderEmptyState"> {
   /** Label for the text field. */
   label?: React.ReactNode;
+  /** Accessible name for the text field when there is no visible label. */
+  "aria-label"?: string;
   /** Description text shown below the input. */
   description?: string;
   /** Error message or function returning message from validation. */
@@ -79,6 +81,7 @@ export interface AutocompleteInputProps<T extends object>
 
 export function AutocompleteInput<T extends object>({
   label,
+  "aria-label": ariaLabel,
   description,
   errorMessage,
   children,
@@ -155,6 +158,7 @@ export function AutocompleteInput<T extends object>({
         >
           <TextField
             label={label}
+            aria-label={ariaLabel}
             description={description}
             errorMessage={errorMessage}
             size={size}

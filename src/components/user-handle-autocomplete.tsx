@@ -17,6 +17,7 @@ export interface UserHandleAutocompleteProps {
   onValueChange: (value: string) => void;
   onSelect?: (handle: string) => void;
   label?: React.ReactNode;
+  "aria-label"?: string;
   placeholder?: string;
   size?: "sm" | "md" | "lg";
 }
@@ -33,6 +34,7 @@ export function UserHandleAutocomplete({
   onValueChange,
   onSelect,
   label,
+  "aria-label": ariaLabel,
   placeholder = "your.handle.com",
   size = "lg",
 }: UserHandleAutocompleteProps) {
@@ -74,6 +76,7 @@ export function UserHandleAutocomplete({
       size={size}
       placeholder={placeholder}
       label={label}
+      aria-label={ariaLabel}
       inputValue={value}
       onInputChange={onValueChange}
       items={actors}

@@ -357,6 +357,7 @@ function ManagedListingEditor({
           categorySlug: values.categorySlug,
           productHandle: values.productHandle,
           links: values.links,
+          team: values.team,
           appTags: values.appTags,
           heroImage,
           iconImage,
@@ -470,6 +471,7 @@ function ManagedListingEditor({
           iconUrl: listing.iconUrl ?? null,
           screenshotUrls: listing.screenshots ?? [],
           links: listing.links ?? [],
+          team: listing.team ?? [],
           appTags: listing.appTags ?? [],
         }}
         onCancel={onClear}

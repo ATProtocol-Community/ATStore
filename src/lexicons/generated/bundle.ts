@@ -176,6 +176,20 @@ export const lexicons = [
           },
         },
       },
+      listingTeamMemberRow: {
+        type: "object",
+        required: ["did"],
+        properties: {
+          did: {
+            type: "string",
+            format: "did",
+          },
+          role: {
+            type: "string",
+            maxLength: 640,
+          },
+        },
+      },
       listingDetailResponse: {
         type: "object",
         required: [
@@ -252,6 +266,14 @@ export const lexicons = [
             items: {
               type: "ref",
               ref: "#listingLinkRow",
+            },
+          },
+          team: {
+            type: "array",
+            description: "People behind the listing, in display order.",
+            items: {
+              type: "ref",
+              ref: "#listingTeamMemberRow",
             },
           },
         },
@@ -667,6 +689,34 @@ export const lexicons = [
                 ref: "#link",
               },
             },
+            team: {
+              type: "array",
+              maxLength: 24,
+              description:
+                "People behind the listing (developers, designers, and anyone else the owner wants to credit), in display order.",
+              items: {
+                type: "ref",
+                ref: "#teamMember",
+              },
+            },
+          },
+        },
+      },
+      teamMember: {
+        type: "object",
+        required: ["did"],
+        properties: {
+          did: {
+            type: "string",
+            format: "did",
+            description: "The team member's account.",
+          },
+          role: {
+            type: "string",
+            maxLength: 640,
+            maxGraphemes: 64,
+            description:
+              "Free-form role on the team, e.g. 'Developer' or 'Design'.",
           },
         },
       },

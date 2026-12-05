@@ -4,9 +4,15 @@ import type {
   GameDetails,
   ListingType,
 } from "#/lib/atproto/game-define-record";
-import type { ListingLink } from "#/lib/atproto/listing-record";
+import type {
+  ListingLink,
+  ListingTeamMember,
+} from "#/lib/atproto/listing-record";
 import type { FundingDetail } from "#/lib/atproto/load-funding-summaries";
-import type { StoreListingPageSnapshotPayload } from "#/lib/listing-page-snapshot.types";
+import type {
+  SnapshotTeamMember,
+  StoreListingPageSnapshotPayload,
+} from "#/lib/listing-page-snapshot.types";
 import type { SummaryScopeHumanRow } from "#/lib/oauth-listing-auth-probe";
 import type { AtprotoSessionContext } from "#/middleware/auth";
 import type { SQL } from "drizzle-orm";
@@ -22,8 +28,11 @@ import {
   LISTING_LINK_LABEL_MAX_LENGTH,
   LISTING_LINK_MAX_COUNT,
   LISTING_LINK_URL_MAX_LENGTH,
+  LISTING_TEAM_MAX_COUNT,
+  LISTING_TEAM_ROLE_MAX_LENGTH,
   buildListingDetailRecordWithBlobs,
   normalizeListingLinks,
+  normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
 import { loadFundingDetailForDid } from "#/lib/atproto/load-funding-summaries";
 import { COLLECTION, GAMES_NSID, NSID } from "#/lib/atproto/nsids";
@@ -345,6 +354,11 @@ export interface DirectoryListingDetail extends DirectoryListingCard {
   updatedAt: string | null;
   /** Trust/compliance/support/project links (see `fyi.atstore.listing.detail#link`). */
   links: Array<ListingLink>;
+  /**
+   * People behind the listing (`fyi.atstore.listing.detail#teamMember`), in display order.
+   * Profiles (handle, name, avatar) live on the page snapshot's `team`.
+   */
+  team: Array<ListingTeamMember>;
   /** OAuth / authorization metadata sampled from storefront link (see cron sync). Null if never probed. */
   oauthProbe: DirectoryListingOAuthProbe | null;
   /**
@@ -1083,6 +1097,7 @@ type DirectoryListingDetailRow = DirectoryListingRow & {
   classificationReason: string | null;
   appTags: Array<string>;
   links: ListingLink[] | null;
+  team: ListingTeamMember[] | null;
   listingType: string;
   gameDetails: GameDetails | null;
   createdAt: Date;
@@ -1402,6 +1417,7 @@ function toListingDetail(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     links: normalizeListingLinks(row.links ?? null),
+    team: normalizeListingTeam(row.team ?? null),
     oauthProbe: options.oauthProbe,
     germDmHref: options.germDmHref,
     fundingDetail,
@@ -2945,6 +2961,7 @@ const getDirectoryListingDetail = createServerFn({ method: "GET" })
         ...storeListingLegacyDetailColumns,
         appTags: table.appTags,
         links: table.links,
+        team: table.team,
         listingType: table.listingType,
         gameDetails: table.gameDetails,
         createdAt: table.createdAt,
@@ -3002,6 +3019,7 @@ const getDirectoryListingDetailBySlug = createServerFn({ method: "GET" })
         ...storeListingLegacyDetailColumns,
         appTags: table.appTags,
         links: table.links,
+        team: table.team,
         listingType: table.listingType,
         gameDetails: table.gameDetails,
         createdAt: table.createdAt,
@@ -3199,6 +3217,7 @@ async function selectDirectoryListingDetailRow(db: Database, whereClause: SQL) {
       ...storeListingLegacyDetailColumns,
       appTags: table.appTags,
       links: table.links,
+      team: table.team,
       listingType: table.listingType,
       gameDetails: table.gameDetails,
       createdAt: table.createdAt,
@@ -3426,6 +3445,7 @@ const getDirectoryListingDetailForOwnerEdit = createServerFn({
         ...storeListingLegacyDetailColumns,
         appTags: table.appTags,
         links: table.links,
+        team: table.team,
         listingType: table.listingType,
         gameDetails: table.gameDetails,
         createdAt: table.createdAt,
@@ -5625,6 +5645,42 @@ const listingLinkInputSchema = z.object({
     .transform((s) => (s && s.length > 0 ? s : undefined)),
 });
 
+const listingTeamMemberInputSchema = z.object({
+  /** Bluesky handle (with or without `@`) or DID. */
+  actor: z.string().trim().min(1).max(2048),
+  role: z.string().trim().max(LISTING_TEAM_ROLE_MAX_LENGTH).optional(),
+});
+
+const listingTeamInputSchema = z
+  .array(listingTeamMemberInputSchema)
+  .max(LISTING_TEAM_MAX_COUNT)
+  .optional();
+
+/**
+ * Resolve the form's team rows (handles or DIDs) to `{ did, role }`. Throws a
+ * readable error naming the first handle that does not resolve.
+ */
+async function resolveListingTeamInput(
+  rows: ReadonlyArray<z.infer<typeof listingTeamMemberInputSchema>>,
+): Promise<Array<ListingTeamMember>> {
+  const resolved = await Promise.all(
+    rows.map(async (row) => {
+      const actor = row.actor.trim().replace(/^@+/, "");
+      if (!actor) return null;
+      const did = actor.startsWith("did:")
+        ? actor
+        : await resolveBlueskyHandleToDid(actor.toLowerCase());
+      if (!did) {
+        throw new Error(`Couldn't find @${actor} on Bluesky.`);
+      }
+      return { did, role: row.role };
+    }),
+  );
+  return normalizeListingTeam(
+    resolved.filter((m): m is NonNullable<typeof m> => m != null),
+  );
+}
+
 const updateOwnedProductListingInput = z.object({
   listingId: z.string().uuid(),
   name: z.string().trim().min(1).max(640),
@@ -5643,6 +5699,7 @@ const updateOwnedProductListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
 });
 
@@ -5680,6 +5737,7 @@ const createOwnedProductListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
 });
 
@@ -5932,6 +5990,10 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
     }
 
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team =
+      data.team === undefined
+        ? normalizeListingTeam(full.team)
+        : await resolveListingTeamInput(data.team);
 
     /**
      * Only `apps/<slug>` listings surface app tags; clear them otherwise so we don't
@@ -5961,6 +6023,7 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
       productAccountDid,
       productAccountHandle,
       links,
+      team,
       appTags,
     };
 
@@ -6001,6 +6064,7 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
           productAccountHandle,
           atUri: uri,
           links,
+          team,
           appTags,
           ...verificationStatusPatch,
           updatedAt: now,
@@ -6102,6 +6166,7 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
 
     const now = new Date();
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team = await resolveListingTeamInput(data.team ?? []);
     /**
      * Only `apps/<slug>` listings carry app tags in the lexicon; other category kinds
      * drop them so we don't pin editorial tags onto protocol/app-tool records (mirrors
@@ -6123,6 +6188,7 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
       categorySlugs: [categorySlug],
       appTags,
       links,
+      team,
       atUri: null,
       repoDid: session.did,
       rkey: null,
@@ -6900,6 +6966,7 @@ const getProfileOwnedProductListings = createServerFn({ method: "GET" })
     }
 
     const t = context.schema.storeListings;
+    const snap = context.schema.storeListingPageSnapshots;
     const rows = await context.db
       .select({
         id: t.id,
@@ -6910,16 +6977,52 @@ const getProfileOwnedProductListings = createServerFn({ method: "GET" })
         heroImageUrl: t.heroImageUrl,
         reviewCount: t.reviewCount,
         averageRating: t.averageRating,
+        team: t.team,
+        /** Team profiles resolved when the listing's page snapshot was built. */
+        teamProfiles: sql<Array<SnapshotTeamMember> | null>`${snap.payload}->'team'`,
       })
       .from(t)
-      .where(listingPublicWhere(t, eq(t.productAccountDid, did)))
+      .leftJoin(snap, eq(snap.storeListingId, t.id))
+      .where(
+        listingPublicWhere(
+          t,
+          or(
+            eq(t.productAccountDid, did),
+            // Listings that credit this account on their team (GIN-indexed containment).
+            sql`${t.team} @> ${JSON.stringify([{ did }])}::jsonb`,
+          ),
+        ),
+      )
       .orderBy(asc(t.name));
 
-    return rows.map((row) => ({
-      ...row,
-      iconUrl: httpsListingImageUrlOrNull(row.iconUrl),
-      heroImageUrl: httpsListingImageUrlOrNull(row.heroImageUrl),
-    }));
+    return rows.map(({ team: rawTeam, teamProfiles, ...row }) => {
+      const team = normalizeListingTeam(rawTeam);
+      const profilesByDid = new Map(
+        (Array.isArray(teamProfiles) ? teamProfiles : []).map((p) => [
+          p.did,
+          p,
+        ]),
+      );
+      return {
+        ...row,
+        iconUrl: httpsListingImageUrlOrNull(row.iconUrl),
+        heroImageUrl: httpsListingImageUrlOrNull(row.heroImageUrl),
+        /** This account's role on the listing's team, when it is credited there. */
+        teamRole: team.find((member) => member.did === did)?.role ?? null,
+        /** Everyone else on the team, in display order. */
+        teammates: team
+          .filter((member) => member.did !== did)
+          .map((member) => {
+            const profile = profilesByDid.get(member.did);
+            return {
+              did: member.did,
+              handle: profile?.handle ?? null,
+              displayName: profile?.displayName ?? null,
+              avatarUrl: profile?.avatarUrl ?? null,
+            };
+          }),
+      };
+    });
   });
 
 function getProfileOwnedProductListingsQueryOptions(did: string) {
@@ -7308,6 +7411,7 @@ const updateStoreManagedListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
   heroImage: z
     .object({
@@ -7386,6 +7490,10 @@ const updateStoreManagedListing = createServerFn({ method: "POST" })
     }
 
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team =
+      data.team === undefined
+        ? normalizeListingTeam(full.team)
+        : await resolveListingTeamInput(data.team);
     const appTags = isEditableAppCategorySlug(categorySlug)
       ? normalizeAppTags(data.appTags ?? [])
       : [];
@@ -7522,6 +7630,7 @@ const updateStoreManagedListing = createServerFn({ method: "POST" })
       externalUrl,
       categorySlugs: [categorySlug],
       links,
+      team,
       appTags,
     };
     if (productAccountDid) {
@@ -7552,6 +7661,7 @@ const updateStoreManagedListing = createServerFn({ method: "POST" })
         productAccountHandle,
         atUri: uri,
         links,
+        team,
         appTags,
         updatedAt: now,
       })
@@ -7577,6 +7687,7 @@ const createStoreManagedListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
   heroImage: z
     .object({
@@ -7641,6 +7752,7 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
 
     const now = new Date();
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team = await resolveListingTeamInput(data.team ?? []);
     const appTags = isEditableAppCategorySlug(categorySlug)
       ? normalizeAppTags(data.appTags ?? [])
       : [];
@@ -7657,6 +7769,7 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
       categorySlugs: [categorySlug],
       appTags,
       links,
+      team,
       atUri: null,
       repoDid,
       rkey: null,
@@ -8249,6 +8362,27 @@ async function loadDirectoryCategoryTreeForContext(
   );
 }
 
+/** Resolve each team member's Bluesky profile (one batched call) for the page snapshot. */
+async function loadListingTeamProfiles(
+  raw: ReadonlyArray<ListingTeamMember> | null,
+): Promise<Array<SnapshotTeamMember>> {
+  const team = normalizeListingTeam(raw);
+  if (team.length === 0) return [];
+  const profiles = await fetchBlueskyPublicProfilesBatch(
+    team.map((member) => member.did),
+  );
+  return team.map((member) => {
+    const profile = profiles.get(member.did) ?? null;
+    return {
+      did: member.did,
+      role: member.role ?? null,
+      handle: profile?.handle ?? null,
+      displayName: profile?.displayName ?? null,
+      avatarUrl: profile?.avatarUrl ?? null,
+    };
+  });
+}
+
 /**
  * Rebuild the precomputed product-page JSON for one listing. Safe to call from
  * Tap ingest, Jetstream, OAuth probe jobs, or lazy on first page view.
@@ -8274,7 +8408,10 @@ export async function refreshListingPageSnapshot(
   }
 
   const [row] = await db
-    .select({ categorySlugs: dbSchema.storeListings.categorySlugs })
+    .select({
+      categorySlugs: dbSchema.storeListings.categorySlugs,
+      team: dbSchema.storeListings.team,
+    })
     .from(dbSchema.storeListings)
     .where(eq(dbSchema.storeListings.id, listingId))
     .limit(1);
@@ -8287,6 +8424,7 @@ export async function refreshListingPageSnapshot(
     relatedInCategory,
     relatedByLexicon,
     categoryTree,
+    team,
   ] = await Promise.all([
     loadDirectoryListingReviewsForContext(
       ctx,
@@ -8315,6 +8453,7 @@ export async function refreshListingPageSnapshot(
       RELATED_BY_LEXICON_SNAPSHOT_LIMIT,
     ),
     loadDirectoryCategoryTreeForContext(ctx),
+    loadListingTeamProfiles(row?.team ?? null),
   ]);
 
   const ecosystemRootId = getAppEcosystemRootCategoryId(
@@ -8339,6 +8478,7 @@ export async function refreshListingPageSnapshot(
     relatedInCategory,
     relatedByLexicon: relatedByLexicon.listings,
     ecosystemChildren: ecosystemNode?.children ?? null,
+    team,
   } satisfies StoreListingPageSnapshotPayload);
 
   const now = new Date();
@@ -8371,6 +8511,7 @@ export const directoryListingXrpcHelpers = {
   computeIsStoreManaged,
   viewerMayReplyOnListingReview,
   normalizeListingLinks,
+  normalizeListingTeam,
 } as const;
 
 export const directoryListingApi = {
