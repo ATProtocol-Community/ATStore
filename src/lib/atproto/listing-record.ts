@@ -37,6 +37,8 @@ function normalizeListingCategorySlugs(row: StoreListing): Array<string> {
  * for forward-compat; UI surfaces only render known kinds as labelled chips.
  */
 export const LISTING_LINK_TYPES = [
+  "appStore",
+  "playStore",
   "privacy",
   "terms",
   "support",

@@ -170,6 +170,8 @@ const MAX_SCREENSHOT_COUNT = 4;
 const TAGLINE_MAX_LENGTH = 300;
 
 const LINK_TYPE_OPTIONS: Array<{ id: ListingLinkType; label: string }> = [
+  { id: "appStore", label: "App Store" },
+  { id: "playStore", label: "Google Play" },
   { id: "support", label: "Support" },
   { id: "contact", label: "Contact" },
   { id: "community", label: "Community" },
@@ -1377,6 +1379,7 @@ export function ProductListingForm({
             value={externalUrl}
             onChange={setExternalUrl}
             placeholder="https://"
+            description="Your website. No website? Use your App Store or Google Play page, and add the other store under Links."
             isRequired
           />
           <FormField>
@@ -1850,7 +1853,7 @@ export function ProductListingForm({
 
         <FormCard
           title="Links"
-          description={`Optional — trust/compliance, support, docs, source code, and other project links. Up to ${String(LISTING_LINK_MAX_COUNT)}.`}
+          description={`Optional — App Store and Google Play pages, trust/compliance, support, docs, source code, and other project links. Store pages show as download buttons on your listing. Up to ${String(LISTING_LINK_MAX_COUNT)}.`}
         >
           <div {...stylex.props(styles.linkList)}>
             {linkRows.map((row) => {

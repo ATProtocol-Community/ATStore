@@ -683,7 +683,7 @@ export const lexicons = [
               type: "array",
               maxLength: 12,
               description:
-                "Relevant links for the app, including trust/compliance, support, and project resources.",
+                "Relevant links for the app, including app store pages, trust/compliance, support, and project resources.",
               items: {
                 type: "ref",
                 ref: "#link",
@@ -728,6 +728,8 @@ export const lexicons = [
             type: "string",
             maxLength: 32,
             knownValues: [
+              "appStore",
+              "playStore",
               "privacy",
               "terms",
               "support",
@@ -742,7 +744,8 @@ export const lexicons = [
               "license",
               "other",
             ],
-            description: "The kind of link.",
+            description:
+              "The kind of link. 'appStore' and 'playStore' point at the Apple App Store and Google Play pages, and are shown as download buttons.",
           },
           url: {
             type: "string",

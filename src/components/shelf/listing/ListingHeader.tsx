@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, createLink } from "@tanstack/react-router";
-import { ArrowUpRight, Heart, Star } from "lucide-react";
+import { Apple, ArrowUpRight, Heart, Play, Star } from "lucide-react";
 import { Fragment } from "react";
 import { Link as AriaLink } from "react-aria-components";
 
@@ -23,7 +23,12 @@ import { LISTING_ICON_TRANSITION } from "../../../lib/view-transitions";
 import { BlueskyIcon } from "../../bluesky-icon";
 import { MIN_REVIEWS_FOR_AVERAGE, formatReviewCount } from "../format";
 import { ListingIcon } from "../ListingIcon";
-import { getUrlDomain } from "./listing-helpers";
+import {
+  APP_STORE_LABELS,
+  getAppStoreKind,
+  getListingStoreLinks,
+  getUrlDomain,
+} from "./listing-helpers";
 
 const ButtonLink = createLink(Button);
 
@@ -157,8 +162,12 @@ export function ListingHeader({
   const gameStatus = isGame ? getGameStatus(listing.game?.status) : null;
   const handle = listing.productAccountHandle?.trim().replace(/^@/, "");
   const reviewCount = listing.reviewCount;
-  const primaryUrl = listing.externalUrl?.trim() || null;
+  const externalUrl = listing.externalUrl?.trim() || null;
+  // A store page as the primary URL is shown as a store button instead.
+  const primaryUrl =
+    externalUrl && !getAppStoreKind(externalUrl) ? externalUrl : null;
   const domain = getUrlDomain(primaryUrl);
+  const storeLinks = getListingStoreLinks(externalUrl, listing.links);
   const iconButtonStyles = useButtonStyles({
     variant: "secondary",
     size: "lg",
@@ -243,6 +252,21 @@ export function ListingHeader({
             <BlueskyIcon />
           </AriaLink>
         ) : null}
+        {storeLinks.map((store) => (
+          <ButtonLink
+            key={store.kind}
+            to={store.url}
+            size="lg"
+            // Without a website, the store buttons are the listing's main actions.
+            variant={primaryUrl ? "secondary" : "primary"}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={styles.primary}
+          >
+            {store.kind === "appStore" ? <Apple /> : <Play />}
+            {APP_STORE_LABELS[store.kind]}
+          </ButtonLink>
+        ))}
         {primaryUrl ? (
           <ButtonLink
             to={primaryUrl}
