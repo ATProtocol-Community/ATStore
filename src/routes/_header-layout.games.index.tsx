@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { SearchX } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { z } from "zod";
 
 import type { DirectoryGameCard } from "../integrations/tanstack-query/api-directory-listings.functions";
@@ -34,6 +34,7 @@ import {
   getGameStatus,
 } from "../lib/game-listing";
 import { buildAppTagOgImageUrl, buildRouteOgMeta } from "../lib/og-meta";
+import { useDebouncedQueryDraft } from "../lib/useDebouncedQueryDraft";
 
 const QUERY_DEBOUNCE_MS = 250;
 
@@ -344,24 +345,17 @@ function GamesPage() {
 /** Text search kept in the URL (`?q=`), debounced so typing doesn't spam history. */
 function GamesQueryField({ query }: { query: string }) {
   const navigate = Route.useNavigate();
-  const [draft, setDraft] = useState(query);
-
-  useEffect(() => {
-    setDraft(query);
-  }, [query]);
-
-  useEffect(() => {
-    const next = draft.trim();
-    if (next === query) return;
-    const timeout = setTimeout(() => {
+  const [draft, setDraft] = useDebouncedQueryDraft(
+    query,
+    (next) => {
       void navigate({
         search: (prev) => ({ ...prev, q: next || undefined }),
         replace: true,
         resetScroll: false,
       });
-    }, QUERY_DEBOUNCE_MS);
-    return () => clearTimeout(timeout);
-  }, [draft, query, navigate]);
+    },
+    QUERY_DEBOUNCE_MS,
+  );
 
   return (
     <SearchField
