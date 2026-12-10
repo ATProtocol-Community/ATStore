@@ -266,7 +266,7 @@ function EditProductListingPage() {
       eyebrow="Edit listing"
       title={listing.name}
       description="Changes are written to your PDS and mirrored in the directory."
-      footerNote="Saved to your repo as an fyi.atstore.listing.detail record."
+      footerNote="Saved as a public record in your repo."
       previewStats={{
         rating: listing.rating,
         reviewCount: listing.reviewCount,

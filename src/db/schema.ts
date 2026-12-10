@@ -303,6 +303,23 @@ export const storeListings = pgTable(
       .default(sql`'{}'::text[]`),
     /** Mirror of game-only fields from `games.atmosphere.define` (status, developer, records…). */
     gameDetails: jsonb("game_details").$type<GameDetails>(),
+    /**
+     * The listing's `community.lexicon.app.entry` or `.profile` record, set once its
+     * `fyi.atstore.listing.sidecar` exists. Null while the listing is `listing.detail` only.
+     */
+    communityAtUri: text("community_at_uri"),
+    /**
+     * When the owner deleted the listing's community record. We don't recreate it until they ask
+     * (or publish a newer sidecar).
+     */
+    communityRemovedAt: timestamp("community_removed_at", {
+      withTimezone: true,
+    }),
+    /**
+     * `updatedAt` of the newest record (detail, community or sidecar) applied to this row. Decides
+     * which one wins once `communityAtUri` is set; unused before that.
+     */
+    sourceUpdatedAt: timestamp("source_updated_at", { withTimezone: true }),
     /** Denormalized from `store_listing_reviews` (Tap ingest). */
     reviewCount: integer("review_count").notNull().default(0),
     /** Null when `reviewCount` is 0; else mean of star ratings (1–5). */
@@ -353,6 +370,9 @@ export const storeListings = pgTable(
     ),
     gameDefineAtUriIdx: uniqueIndex("store_listings_game_define_at_uri_idx").on(
       table.gameDefineAtUri,
+    ),
+    communityAtUriIdx: uniqueIndex("store_listings_community_at_uri_idx").on(
+      table.communityAtUri,
     ),
     priorAtUrisIdx: index("store_listings_prior_at_uris_idx").using(
       "gin",

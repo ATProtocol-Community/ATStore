@@ -1,4 +1,5 @@
 import type { StoreListing } from "#/db/schema";
+import type { CommunityTarget } from "#/lib/atproto/community-listing-records";
 import type {
   FyiAtstoreListingDetail,
   ListingDetailBlobOverrides,
@@ -7,14 +8,30 @@ import type {
 } from "#/lib/atproto/listing-record";
 
 import { Client, ClientResponseError, CredentialManager } from "@atcute/client";
+import * as TID from "@atcute/tid";
 import {
   blobLikeToBskyCdnUrl,
   getBlobCidString,
 } from "#/lib/atproto/blob-cdn-url";
+import {
+  applyListingWrites,
+  collectionForFormat,
+  communityAppRecordsEnabled,
+  communityTarget,
+  communityTargetFromUri,
+  currentListingBlobs,
+  deleteCommunityRecords,
+  prepareCommunityWrites,
+  shrinkImage,
+  shrinkListingBlobs,
+} from "#/lib/atproto/community-listing-records";
 import { buildListingDetailRecordWithBlobs } from "#/lib/atproto/listing-record";
+import { COLLECTION } from "#/lib/atproto/nsids";
 import {
   createListingDetailRecord,
+  deleteRecord,
   fetchListingDetailRecord,
+  getRepoRecord,
   putListingDetailRecord,
 } from "#/lib/atproto/repo-records";
 
@@ -79,6 +96,156 @@ function assertNotGameOnlyListing(row: StoreListing) {
 }
 
 /**
+ * Save a listing's `fyi.atstore.listing.detail` and, when `community` is set, its community records
+ * in the same commit. Community records never block a save: if they can't be built or written, the
+ * listing is saved on its own, as before.
+ */
+async function saveListingRecords(
+  client: Client,
+  input: {
+    repo: string;
+    /** Null for a new listing. */
+    rkey: string | null;
+    detail: FyiAtstoreListingDetail;
+    /** Where the community record goes; "app.entry" uses the listing's own record key. */
+    community: CommunityTarget | "app.entry" | null;
+  },
+): Promise<{
+  uri: string;
+  detail: FyiAtstoreListingDetail;
+  communityAtUri: string | null;
+}> {
+  const { repo, rkey, community } = input;
+
+  if (community) {
+    const listingRkey = rkey ?? TID.now();
+    const uri = `at://${repo}/${COLLECTION.listingDetail}/${listingRkey}`;
+    try {
+      const detail = await shrinkListingBlobs(client, repo, input.detail);
+      const prepared = await prepareCommunityWrites(client, {
+        repo,
+        detail,
+        target:
+          community === "app.entry"
+            ? communityTarget("app.entry", listingRkey)
+            : community,
+      });
+      if (!prepared.ok) throw new Error(prepared.reason);
+      const exists =
+        rkey !== null &&
+        (await fetchListingDetailRecord(client, repo, rkey)) !== null;
+      await applyListingWrites(client, repo, [
+        {
+          action: exists ? "update" : "create",
+          collection: COLLECTION.listingDetail,
+          rkey: listingRkey,
+          value: detail as unknown as Record<string, unknown>,
+        },
+        ...prepared.writes,
+      ]);
+      return { uri, detail, communityAtUri: prepared.uri };
+    } catch (error) {
+      // A listing image the PDS lost: `publishOwnedListingDetail` drops it and retries.
+      const missingCid = blobNotFoundCid(error);
+      if (missingCid && JSON.stringify(input.detail).includes(missingCid)) {
+        throw error;
+      }
+      console.warn(
+        `[community-records] saving ${uri} without its community records:`,
+        error,
+      );
+    }
+  }
+
+  const { detail } = input;
+  const { uri } =
+    rkey === null
+      ? await createListingDetailRecord(client, repo, detail)
+      : await putListingDetailRecord(client, repo, rkey, detail);
+  return { uri, detail, communityAtUri: null };
+}
+
+/** Create a new listing's records. `community` is null when the account hasn't allowed it. */
+export async function createListingRecords(
+  client: Client,
+  repo: string,
+  detail: FyiAtstoreListingDetail,
+  community: CommunityTarget | "app.entry" | null,
+): Promise<{ uri: string; communityAtUri: string | null }> {
+  const { uri, communityAtUri } = await saveListingRecords(client, {
+    repo,
+    rkey: null,
+    detail,
+    community,
+  });
+  return { uri, communityAtUri };
+}
+
+/** Delete a listing's records. The `listing.detail` delete is the one that must succeed. */
+export async function deleteListingRecords(
+  client: Client,
+  repo: string,
+  listing: { rkey: string; communityAtUri: string | null },
+): Promise<void> {
+  await deleteRecord(client, repo, COLLECTION.listingDetail, listing.rkey);
+  await deleteCommunityRecords(client, repo, listing.communityAtUri);
+}
+
+/**
+ * Once an owner's account holds a listing, the store must stop publishing one for it. The store's
+ * old `listing.detail` stays, because reviews and favorites point at it.
+ */
+export async function removeStoreCommunityRecords(
+  storeDid: string,
+  communityAtUri: string | null,
+): Promise<void> {
+  if (!communityTargetFromUri(communityAtUri, storeDid)) return;
+  try {
+    const { client, repoDid } = await createAtstorePublishClient();
+    await deleteCommunityRecords(client, repoDid, communityAtUri);
+  } catch (error) {
+    console.warn(
+      `[community-records] could not remove the store's copy ${communityAtUri}; the daily check will retry:`,
+      error,
+    );
+  }
+}
+
+/** New uploads must fit the community schema's image limit to be shared by both formats. */
+export async function prepareListingImages(
+  overrides: ListingDetailBlobOverrides | undefined,
+): Promise<ListingDetailBlobOverrides | undefined> {
+  if (!overrides || !communityAppRecordsEnabled()) return overrides;
+  return {
+    ...overrides,
+    ...(overrides.icon ? { icon: await shrinkImage(overrides.icon) } : {}),
+    ...(overrides.heroImage
+      ? { heroImage: await shrinkImage(overrides.heroImage) }
+      : {}),
+    ...(overrides.screenshots
+      ? {
+          screenshots: await Promise.all(
+            overrides.screenshots.map(shrinkImage),
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * The store may only publish listings it hosts. Publishing one that lives in its owner's account
+ * would put a second copy in the store's, and Tap ingest would hand the listing back to the store.
+ */
+function assertStoreHosted(row: StoreListing, storeDid: string) {
+  const repo = row.repoDid?.trim();
+  if (repo && repo !== storeDid) {
+    throw new Error(
+      "This listing lives in its owner's account, so only they can change it.",
+    );
+  }
+}
+
+/**
  * Publish `fyi.atstore.listing.detail` to the store repo. Postgres is updated by Tap ingest, not here.
  *
  * Returns the new record `uri` plus the CDN URLs for the resulting `icon` / `heroImage` blobs so
@@ -95,24 +262,28 @@ export async function publishDirectoryListingDetail(
 }> {
   assertNotGameOnlyListing(row);
   const { client, repoDid } = await createAtstorePublishClient();
+  assertStoreHosted(row, repoDid);
   const merged = mergeListingRow(row, patch);
   const { record } = await buildListingDetailRecordWithBlobs(
     client,
     merged,
-    blobOverrides,
+    await prepareListingImages(blobOverrides),
   );
   record.updatedAt = new Date().toISOString();
 
-  let uri: string;
-  if (row.rkey && row.atUri) {
-    ({ uri } = await putListingDetailRecord(client, repoDid, row.rkey, record));
-  } else {
-    ({ uri } = await createListingDetailRecord(client, repoDid, record));
-  }
+  const { uri, detail } = await saveListingRecords(client, {
+    repo: repoDid,
+    rkey: row.rkey && row.atUri ? row.rkey : null,
+    detail: record,
+    community:
+      communityAppRecordsEnabled() && !row.communityRemovedAt
+        ? "app.entry"
+        : null,
+  });
   return {
     uri,
-    iconUrl: blobLikeToBskyCdnUrl(record.icon, repoDid),
-    heroImageUrl: blobLikeToBskyCdnUrl(record.heroImage, repoDid),
+    iconUrl: blobLikeToBskyCdnUrl(detail.icon, repoDid),
+    heroImageUrl: blobLikeToBskyCdnUrl(detail.heroImage, repoDid),
   };
 }
 
@@ -126,6 +297,8 @@ export async function publishOwnedListingDetail(
   row: StoreListing,
   patch?: Partial<StoreListing>,
   blobOverrides?: ListingDetailBlobOverrides,
+  /** Set when the owner's session may write community records. */
+  options?: { community?: boolean },
 ): Promise<{ uri: string; dbUrls: ListingDetailDbUrls }> {
   assertNotGameOnlyListing(row);
   const repo = row.repoDid?.trim();
@@ -161,6 +334,34 @@ export async function publishOwnedListingDetail(
     );
   }
 
+  const target = communityTargetFromUri(row.communityAtUri, ownerRepoDid);
+  let communityRemoved = row.communityRemovedAt != null;
+  if (target) {
+    try {
+      const [communityRecord, sidecar] = await Promise.all(
+        [collectionForFormat(target.format), COLLECTION.listingSidecar].map(
+          (collection) =>
+            getRepoRecord(client, ownerRepoDid, collection, target.rkey),
+        ),
+      );
+      if (communityRecord && existingBlobs) {
+        existingBlobs = currentListingBlobs(
+          row,
+          ownerRepoDid,
+          existingBlobs,
+          communityRecord.value,
+        );
+      }
+      // Deleted by the owner, and Tap hasn't told us yet.
+      if (!communityRecord || !sidecar) communityRemoved = true;
+    } catch (error) {
+      console.warn(
+        `[publishOwnedListingDetail] unable to fetch community records for ${ownerRepoDid}/${rk}`,
+        error,
+      );
+    }
+  }
+
   /**
    * The prior record can reference blobs the PDS no longer has — e.g. after an account migration
    * that didn't carry every blob over. `putRecord` then fails with `BlobNotFound`, which would
@@ -168,25 +369,28 @@ export async function publishOwnedListingDetail(
    * is omitted / placeholdered when that's gone too). One retry per blob slot at most.
    */
   const maxAttempts = 1 + 2 + 4;
+  const images = await prepareListingImages(blobOverrides);
+  const community =
+    options?.community && !communityRemoved ? (target ?? "app.entry") : null;
   for (let attempt = 1; ; attempt++) {
     const { record, dbUrls } = await buildListingDetailRecordWithBlobs(
       client,
       merged,
-      blobOverrides,
+      images,
       migrated?.startsWith("at://")
         ? { migratedFromAtUri: migrated }
         : undefined,
       existingBlobs,
     );
     record.updatedAt = new Date().toISOString();
-    let uri: string;
+    let saved: Awaited<ReturnType<typeof saveListingRecords>>;
     try {
-      ({ uri } = await putListingDetailRecord(
-        client,
-        ownerRepoDid,
-        rk,
-        record,
-      ));
+      saved = await saveListingRecords(client, {
+        repo: ownerRepoDid,
+        rkey: rk,
+        detail: record,
+        community,
+      });
     } catch (error) {
       const missingCid = blobNotFoundCid(error);
       const pruned =
@@ -200,7 +404,10 @@ export async function publishOwnedListingDetail(
       existingBlobs = pruned;
       continue;
     }
-    return { uri, dbUrls: ownedListingDbUrls(record, ownerRepoDid, dbUrls) };
+    return {
+      uri: saved.uri,
+      dbUrls: ownedListingDbUrls(saved.detail, ownerRepoDid, dbUrls),
+    };
   }
 }
 

@@ -9,6 +9,8 @@
  * `com.germnetwork.declaration` into `product_germ_declarations`,
  * the five `fund.at.*` collections into the matching `fund_*` tables (read-only mirror
  * of at.fund records — see `lib/atproto/tap-fund-*-sync.ts`),
+ * `fyi.atstore.listing.sidecar` and `community.lexicon.app.entry` / `.profile` onto existing
+ * `store_listings` rows (see `tap-community-sync.ts`),
  * `games.atmosphere.define` into `store_listings` (`listing_type = 'game'`) and
  * `games.atmosphere.fave` into `store_listing_favorites` (atmosphere.games — see `tap-game-sync.ts`).
  * Logs identity events; other record collections are skipped except `fyi.atstore.profile` (quiet).
@@ -37,6 +39,13 @@ import type { z } from "zod";
 
 import { SimpleIndexer, Tap } from "@atproto/tap";
 import { tryParseGameDefineRecord } from "#/lib/atproto/game-define-record";
+import {
+  removeCommunityRecordFromTap,
+  tryParseCommunityAppRecord,
+  tryParseListingSidecarRecord,
+  upsertCommunityAppFromTap,
+  upsertListingSidecarFromTap,
+} from "#/lib/atproto/tap-community-sync";
 import {
   deleteListingFavoriteFromTap,
   tryParseListingFavoriteRecord,
@@ -176,7 +185,12 @@ type FundCollectionHandler<T> = {
     record: T;
     recordSource?: Record<string, unknown>;
   }) => Promise<void>;
-  del: (input: { db: Database; did: string; rkey: string }) => Promise<void>;
+  del: (input: {
+    db: Database;
+    did: string;
+    rkey: string;
+    rev: string;
+  }) => Promise<void>;
 };
 
 /** Build a registry entry; the cast widens `T` to `unknown` so dispatch can hold them in one array. */
@@ -193,7 +207,7 @@ async function dispatchFundRecord(
   firstEventSeen: Set<string>,
 ): Promise<void> {
   if (evt.action === "delete") {
-    await h.del({ db, did: evt.did, rkey: evt.rkey });
+    await h.del({ db, did: evt.did, rkey: evt.rkey, rev: evt.rev });
     return;
   }
   if (!firstEventSeen.has(h.collection)) {
@@ -264,6 +278,9 @@ async function main() {
   const tap = new Tap(url, adminPassword ? { adminPassword } : {});
   const ingestCollections = new Set<string>([
     COLLECTION.listingDetail,
+    COLLECTION.listingSidecar,
+    COLLECTION.communityAppEntry,
+    COLLECTION.communityAppProfile,
     COLLECTION.listingReview,
     COLLECTION.listingReviewReply,
     COLLECTION.listingFavorite,
@@ -324,8 +341,37 @@ async function main() {
       del: deleteFundGraphDependencyFromTap,
     }),
   ];
+  /** Community-format records of listings — same shape as the fund handlers, so same dispatch. */
+  const communityHandlers: ReadonlyArray<FundCollectionHandler<unknown>> = [
+    fundHandler({
+      collection: COLLECTION.listingSidecar,
+      label: "listing.sidecar",
+      parse: tryParseListingSidecarRecord,
+      upsert: upsertListingSidecarFromTap,
+      del: ({ db, did, rkey, rev }) =>
+        removeCommunityRecordFromTap({
+          db,
+          did,
+          collection: COLLECTION.listingSidecar,
+          rkey,
+          rev,
+        }),
+    }),
+    ...[COLLECTION.communityAppEntry, COLLECTION.communityAppProfile].map(
+      (collection) =>
+        fundHandler({
+          collection,
+          label: collection,
+          parse: tryParseCommunityAppRecord,
+          upsert: ({ db, did, rkey, record }) =>
+            upsertCommunityAppFromTap({ db, did, collection, rkey, record }),
+          del: ({ db, did, rkey, rev }) =>
+            removeCommunityRecordFromTap({ db, did, collection, rkey, rev }),
+        }),
+    ),
+  ];
   const fundHandlerByCollection = new Map(
-    fundHandlers.map((h) => [h.collection, h]),
+    [...fundHandlers, ...communityHandlers].map((h) => [h.collection, h]),
   );
   const fundFirstEventSeen = new Set<string>();
 

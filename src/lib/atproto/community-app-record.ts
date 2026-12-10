@@ -11,7 +11,7 @@ import type { FyiAtstoreListingDetail } from "#/lib/atproto/listing-record";
 import { isDatetime, isDid, isGenericUri } from "@atcute/lexicons/syntax";
 import { getBlobCidString } from "#/lib/atproto/blob-cdn-url";
 import { graphemeLength } from "#/lib/atproto/bluesky-facets";
-import { COMMUNITY_APP_NSID } from "#/lib/atproto/nsids";
+import { COMMUNITY_APP_NSID, NSID } from "#/lib/atproto/nsids";
 
 /**
  * `app.entry` is a listing any account can publish (record key: a TID). `app.profile` is the
@@ -112,7 +112,7 @@ export type CommunityAppConversion =
 type TextLimits = { maxGraphemes: number; maxBytes: number };
 
 /** In the schemas, `maxLength` counts UTF-8 bytes and `maxGraphemes` counts characters. */
-const LIMITS = {
+export const COMMUNITY_APP_LIMITS = {
   name: { maxGraphemes: 100, maxBytes: 200 },
   description: { maxGraphemes: 300, maxBytes: 3000 },
   longDescription: { maxGraphemes: 4000, maxBytes: 40_000 },
@@ -127,12 +127,15 @@ const LIMITS = {
 
 const DEFS = "community.lexicon.app.defs";
 
+/** Tokens for link roles the community schema lacks; `role` takes any string. */
+const SIDECAR = NSID.listingSidecar;
+
 const WEBSITE_LINK_ROLE = `${DEFS}#linkRoleWebsite`;
 
 /**
  * `fyi.atstore.listing.detail#link.type` to community link role. The support role is described
  * as "Support, help, or contact page", so `contact` shares it. `blog`, `community`, `donate`
- * and `license` have no role. A Map, because a link type is free text and a plain object
+ * and `license` use roles of our own, defined in `fyi.atstore.listing.sidecar`. A Map, because a link type is free text and a plain object
  * would answer for keys like `constructor`.
  */
 const LINK_ROLE_BY_LISTING_LINK_TYPE = new Map([
@@ -144,7 +147,25 @@ const LINK_ROLE_BY_LISTING_LINK_TYPE = new Map([
   ["changelog", `${DEFS}#linkRoleChangelog`],
   ["source", `${DEFS}#linkRoleSourceCode`],
   ["status", `${DEFS}#linkRoleStatus`],
+  ["appStore", `${DEFS}#linkRoleAppStore`],
+  ["playStore", `${DEFS}#linkRolePlayStore`],
+  ["blog", `${SIDECAR}#linkRoleBlog`],
+  ["community", `${SIDECAR}#linkRoleCommunity`],
+  ["donate", `${SIDECAR}#linkRoleDonate`],
+  ["license", `${SIDECAR}#linkRoleLicense`],
 ]);
+
+/** The other direction. `contact` was folded into the support role, so it reads back as support. */
+const LISTING_LINK_TYPE_BY_ROLE = new Map(
+  [...LINK_ROLE_BY_LISTING_LINK_TYPE]
+    .filter(([type]) => type !== "contact")
+    .map(([type, role]) => [role, type]),
+);
+
+/** Listing link type for a community link role, or undefined when we have no such type. */
+export function listingLinkTypeForRole(role: string | undefined) {
+  return role === undefined ? undefined : LISTING_LINK_TYPE_BY_ROLE.get(role);
+}
 
 /** What `listing-record.ts` and Tap ingest write when a listing has no tagline. */
 const TAGLINE_PLACEHOLDER = "—";
@@ -165,6 +186,10 @@ const ATSTORE_ONLY_FIELDS = [
   [
     "game",
     "The link to the listing's game record has no community equivalent. It stays on the AT Store listing.",
+  ],
+  [
+    "team",
+    "The team has no community equivalent. It stays on the AT Store listing.",
   ],
 ] as const;
 
@@ -269,7 +294,7 @@ export function convertListingToCommunityApp(
       message: "The listing needs a name.",
     });
   } else {
-    checkText(name, LIMITS.name, "The name", "name", "name");
+    checkText(name, COMMUNITY_APP_LIMITS.name, "The name", "name", "name");
   }
 
   let description = presentText(listing.tagline);
@@ -283,7 +308,7 @@ export function convertListingToCommunityApp(
   } else if (description !== undefined) {
     checkText(
       description,
-      LIMITS.description,
+      COMMUNITY_APP_LIMITS.description,
       "The tagline",
       "tagline",
       "description",
@@ -294,7 +319,7 @@ export function convertListingToCommunityApp(
   if (longDescription !== undefined) {
     checkText(
       longDescription,
-      LIMITS.longDescription,
+      COMMUNITY_APP_LIMITS.longDescription,
       "The description",
       "description",
       "longDescription",
@@ -337,14 +362,14 @@ export function convertListingToCommunityApp(
     });
   }
 
-  if (sourceImages.length > LIMITS.maxImages) {
+  if (sourceImages.length > COMMUNITY_APP_LIMITS.maxImages) {
     problems.push({
       code: "too_many_items",
       sourcePath: "screenshots",
       targetPath: "images",
-      message: `The listing has ${sourceImages.length} images; the limit is ${LIMITS.maxImages}.`,
+      message: `The listing has ${sourceImages.length} images; the limit is ${COMMUNITY_APP_LIMITS.maxImages}.`,
       actual: sourceImages.length,
-      allowed: LIMITS.maxImages,
+      allowed: COMMUNITY_APP_LIMITS.maxImages,
     });
   }
 
@@ -359,14 +384,14 @@ export function convertListingToCommunityApp(
         targetPath: `images[${i}].image`,
         message: `${subject} is not an image blob with a known size.`,
       });
-    } else if (image.size > LIMITS.maxImageBytes) {
+    } else if (image.size > COMMUNITY_APP_LIMITS.maxImageBytes) {
       problems.push({
         code: "image_too_large",
         sourcePath,
         targetPath: `images[${i}].image`,
-        message: `${subject} is ${image.size} bytes; the limit is ${LIMITS.maxImageBytes}.`,
+        message: `${subject} is ${image.size} bytes; the limit is ${COMMUNITY_APP_LIMITS.maxImageBytes}.`,
         actual: image.size,
-        allowed: LIMITS.maxImageBytes,
+        allowed: COMMUNITY_APP_LIMITS.maxImageBytes,
       });
     }
 
@@ -383,7 +408,7 @@ export function convertListingToCommunityApp(
     } else {
       checkText(
         alt,
-        LIMITS.imageAlt,
+        COMMUNITY_APP_LIMITS.imageAlt,
         `${subject}'s alt text`,
         sourcePath,
         `images[${i}].alt`,
@@ -396,18 +421,24 @@ export function convertListingToCommunityApp(
   }
 
   const tags = [...(listing.appTags ?? [])];
-  if (tags.length > LIMITS.maxTags) {
+  if (tags.length > COMMUNITY_APP_LIMITS.maxTags) {
     problems.push({
       code: "too_many_items",
       sourcePath: "appTags",
       targetPath: "tags",
-      message: `The listing has ${tags.length} tags; the limit is ${LIMITS.maxTags}.`,
+      message: `The listing has ${tags.length} tags; the limit is ${COMMUNITY_APP_LIMITS.maxTags}.`,
       actual: tags.length,
-      allowed: LIMITS.maxTags,
+      allowed: COMMUNITY_APP_LIMITS.maxTags,
     });
   }
   for (const [i, tag] of tags.entries()) {
-    checkText(tag, LIMITS.tag, `Tag ${i + 1}`, `appTags[${i}]`, `tags[${i}]`);
+    checkText(
+      tag,
+      COMMUNITY_APP_LIMITS.tag,
+      `Tag ${i + 1}`,
+      `appTags[${i}]`,
+      `tags[${i}]`,
+    );
   }
 
   const productAccountDid = presentText(listing.productAccountDid);
@@ -432,14 +463,14 @@ export function convertListingToCommunityApp(
   // The website comes first: the schema asks for the primary destination as the first link.
   const sourceLinks = listing.links ?? [];
   const linkCount = sourceLinks.length + 1;
-  if (linkCount > LIMITS.maxLinks) {
+  if (linkCount > COMMUNITY_APP_LIMITS.maxLinks) {
     problems.push({
       code: "too_many_items",
       sourcePath: "links",
       targetPath: "links",
-      message: `The website and ${sourceLinks.length} other links make ${linkCount} links; the limit is ${LIMITS.maxLinks}.`,
+      message: `The website and ${sourceLinks.length} other links make ${linkCount} links; the limit is ${COMMUNITY_APP_LIMITS.maxLinks}.`,
       actual: linkCount,
-      allowed: LIMITS.maxLinks,
+      allowed: COMMUNITY_APP_LIMITS.maxLinks,
     });
   }
 
@@ -488,7 +519,7 @@ export function convertListingToCommunityApp(
     if (label !== undefined) {
       checkText(
         label,
-        LIMITS.linkLabel,
+        COMMUNITY_APP_LIMITS.linkLabel,
         `Link ${i + 1}'s label`,
         `${sourcePath}.label`,
         `${targetPath}.label`,

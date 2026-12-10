@@ -1,10 +1,13 @@
+import type { Client } from "@atcute/client";
 import type { Database } from "#/db/index.server";
 import type { StoreListing } from "#/db/schema";
+import type { CommunityTarget } from "#/lib/atproto/community-listing-records";
 import type {
   GameDetails,
   ListingType,
 } from "#/lib/atproto/game-define-record";
 import type {
+  FyiAtstoreListingDetail,
   ListingLink,
   ListingTeamMember,
 } from "#/lib/atproto/listing-record";
@@ -22,7 +25,13 @@ import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import * as dbSchema from "#/db/schema";
+import { sessionAllowsCommunityRecords } from "#/integrations/auth/community-scope";
 import { parseAtUriParts } from "#/lib/atproto/at-uri";
+import { communityAppRecordsEnabled } from "#/lib/atproto/community-listing-records";
+import {
+  convertOwnedListings,
+  resolveOwnerCommunityTarget,
+} from "#/lib/atproto/community-owner-conversion";
 import { scheduleFundBackfillForProductDid } from "#/lib/atproto/fund-backfill";
 import {
   LISTING_LINK_LABEL_MAX_LENGTH,
@@ -38,13 +47,16 @@ import { loadFundingDetailForDid } from "#/lib/atproto/load-funding-summaries";
 import { COLLECTION, GAMES_NSID, NSID } from "#/lib/atproto/nsids";
 import {
   createAtstorePublishClient,
+  createListingRecords,
+  deleteListingRecords,
   getAtstoreRepoDid,
+  prepareListingImages,
   publishDirectoryListingDetail,
   publishOwnedListingDetail,
+  removeStoreCommunityRecords,
 } from "#/lib/atproto/publish-directory-listing";
 import {
   createGameFaveRecord,
-  createListingDetailRecord,
   createListingReviewRecord,
   createListingReviewReplyRecord,
   deleteRecord,
@@ -4855,7 +4867,10 @@ const deleteDirectoryListing = createServerFn({ method: "POST" })
     }
 
     const { client, repoDid } = await createAtstorePublishClient();
-    await deleteRecord(client, repoDid, COLLECTION.listingDetail, full.rkey);
+    await deleteListingRecords(client, repoDid, {
+      rkey: full.rkey,
+      communityAtUri: full.communityAtUri,
+    });
 
     return {
       id: data.id,
@@ -4926,7 +4941,10 @@ const deleteStoreManagedListing = createServerFn({ method: "POST" })
     }
 
     const { client, repoDid } = await createAtstorePublishClient();
-    await deleteRecord(client, repoDid, COLLECTION.listingDetail, full.rkey);
+    await deleteListingRecords(client, repoDid, {
+      rkey: full.rkey,
+      communityAtUri: full.communityAtUri,
+    });
 
     const t = context.schema.storeListings;
     await context.db.delete(t).where(eq(t.id, data.id));
@@ -4962,12 +4980,10 @@ const deleteOwnedProductListing = createServerFn({ method: "POST" })
       );
     }
 
-    await deleteRecord(
-      session.client,
-      session.did,
-      COLLECTION.listingDetail,
-      full.rkey.trim(),
-    );
+    await deleteListingRecords(session.client, session.did, {
+      rkey: full.rkey.trim(),
+      communityAtUri: full.communityAtUri,
+    });
 
     const t = context.schema.storeListings;
     await context.db.delete(t).where(eq(t.id, data.listingId));
@@ -6088,6 +6104,10 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
       session.did,
       full,
       patch,
+      undefined,
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6146,6 +6166,31 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
 
     return { slug };
   });
+
+/** Where a listing the signed-in owner is creating or claiming goes, or null if they can't yet. */
+async function ownerCommunityTargetOrNull(
+  db: Database,
+  session: { did: string; client: Client; atprotoSession: unknown },
+  detail: FyiAtstoreListingDetail,
+  listingId: string | null = null,
+): Promise<CommunityTarget | "app.entry" | null> {
+  if (!(await sessionAllowsCommunityRecords(session.atprotoSession))) {
+    return null;
+  }
+  try {
+    const target = await resolveOwnerCommunityTarget(db, session.client, {
+      did: session.did,
+      // Unused for a profile; an entry takes the new listing's key when it is saved.
+      rkey: "",
+      listingId,
+      detail,
+    });
+    return target.format === "app.profile" ? target : "app.entry";
+  } catch (error) {
+    console.warn("[community-records] could not pick a format:", error);
+    return "app.entry";
+  }
+}
 
 const createOwnedProductListing = createServerFn({ method: "POST" })
   .middleware([dbMiddleware])
@@ -6266,6 +6311,9 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
       gameDefineAtUri: null,
       gameDefinePriorAtUris: [],
       gameDetails: null,
+      communityAtUri: null,
+      communityRemovedAt: null,
+      sourceUpdatedAt: null,
       reviewCount: 0,
       averageRating: null,
       favoriteCount: 0,
@@ -6345,16 +6393,17 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
     const { record } = await buildListingDetailRecordWithBlobs(
       session.client,
       draftRow,
-      blobOverrides,
+      await prepareListingImages(blobOverrides),
     );
     const createdAt = now.toISOString();
     record.createdAt = createdAt;
     record.updatedAt = createdAt;
 
-    const { uri } = await createListingDetailRecord(
+    const { uri } = await createListingRecords(
       session.client,
       session.did,
       record,
+      await ownerCommunityTargetOrNull(context.db, session, record),
     );
     return { uri, slug };
   });
@@ -6504,6 +6553,9 @@ const updateOwnedProductListingImage = createServerFn({ method: "POST" })
       full,
       undefined,
       blobOverrides,
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6566,6 +6618,9 @@ const removeOwnedProductListingHeroImage = createServerFn({ method: "POST" })
       full,
       undefined,
       { clearHero: true },
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6671,6 +6726,9 @@ const updateOwnedProductListingScreenshots = createServerFn({ method: "POST" })
       finalScreenshotOverrides === undefined
         ? undefined
         : { screenshots: finalScreenshotOverrides },
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6818,10 +6876,11 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
       );
       record.updatedAt = new Date().toISOString();
 
-      const { uri: newUri } = await createListingDetailRecord(
+      const { uri: newUri, communityAtUri } = await createListingRecords(
         client,
         session.did,
         record,
+        await ownerCommunityTargetOrNull(context.db, session, record, full.id),
       );
       const { rkey: newRkey } = parseAtUriParts(newUri);
 
@@ -6834,6 +6893,8 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
           repoDid: session.did,
           sourceAccountDid: session.did,
           rkey: newRkey,
+          communityAtUri,
+          communityRemovedAt: null,
           migratedFromAtUri: canonicalOldAtUri,
           priorAtUris: sql`array_append(array_remove(${t.priorAtUris}, ${canonicalOldAtUri}), ${canonicalOldAtUri})`,
           productAccountDid,
@@ -6861,7 +6922,13 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
       }
 
       if (isTransfer) {
-        await deletePreviousOwnerListingRecord(previousRepoDid, oldRkey);
+        await deletePreviousOwnerListingRecord(
+          previousRepoDid,
+          oldRkey,
+          full.communityAtUri,
+        );
+      } else {
+        await removeStoreCommunityRecords(atstoreDid, full.communityAtUri);
       }
 
       if ((full.productAccountDid ?? null) !== (productAccountDid ?? null)) {
@@ -6908,11 +6975,15 @@ async function pruneReplacedProductAccountMentionsSafely(
  * OAuth session — offering the transfer is their consent to move it. Best effort: if the session
  * has lapsed the stale copy stays, and Tap ingest ignores it because its URI is in `priorAtUris`.
  */
-async function deletePreviousOwnerListingRecord(repoDid: string, rkey: string) {
+async function deletePreviousOwnerListingRecord(
+  repoDid: string,
+  rkey: string,
+  communityAtUri: string | null,
+) {
   try {
     const client = await getStoredAtprotoClientForDid(repoDid);
     if (!client) return;
-    await deleteRecord(client, repoDid, COLLECTION.listingDetail, rkey);
+    await deleteListingRecords(client, repoDid, { rkey, communityAtUri });
   } catch (error) {
     console.warn(
       `[listing-transfer] could not delete previous record at://${repoDid}/${COLLECTION.listingDetail}/${rkey}:`,
@@ -7117,6 +7188,8 @@ const getMyProductListings = createServerFn({ method: "GET" })
         gameDefineAtUri: t.gameDefineAtUri,
         transferOfferedToDid: t.transferOfferedToDid,
         transferOfferedToHandle: t.transferOfferedToHandle,
+        communityAtUri: t.communityAtUri,
+        communityRemovedAt: t.communityRemovedAt,
       })
       .from(t)
       .where(eq(t.repoDid, did))
@@ -7125,6 +7198,11 @@ const getMyProductListings = createServerFn({ method: "GET" })
     if (rows.length === 0) {
       return [];
     }
+
+    /** Once they've allowed it, conversion runs by itself at sign-in; there's nothing to press. */
+    const needsCommunityPermission =
+      communityAppRecordsEnabled() &&
+      !(await sessionAllowsCommunityRecords(session.atprotoSession));
 
     const ids = rows.map((r) => r.id);
     const events = await context.db
@@ -7161,6 +7239,18 @@ const getMyProductListings = createServerFn({ method: "GET" })
           : Math.round(row.averageRating * 10) / 10,
       verificationStatus: row.verificationStatus,
       updatedAt: row.updatedAt.toISOString(),
+      /** Signing in again would move this listing to the community app lexicons. */
+      canUpgradeToCommunity:
+        needsCommunityPermission &&
+        !row.communityAtUri &&
+        !row.communityRemovedAt &&
+        row.verificationStatus !== "rejected" &&
+        Boolean(row.atUri?.includes(`/${COLLECTION.listingDetail}/`)),
+      /** They deleted its community record; we only bring it back if they ask. */
+      canRestoreCommunity:
+        communityAppRecordsEnabled() &&
+        row.communityRemovedAt !== null &&
+        row.verificationStatus !== "rejected",
       /** Game-only rows mirror an atmosphere.games record and can't be transferred here. */
       canTransfer:
         !(row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) &&
@@ -7185,6 +7275,44 @@ function getMyProductListingsQueryOptions() {
     queryFn: async () => getMyProductListings(),
   });
 }
+
+/** Bring back community records the owner deleted. They may have to sign in again to allow it. */
+const restoreCommunityRecords = createServerFn({ method: "POST" })
+  .middleware([dbMiddleware])
+  .inputValidator(z.object({ listingId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const session = await getAtprotoSessionForRequest(getRequest());
+    if (!session?.did) {
+      throw new Error("Sign in to publish your listing.");
+    }
+    if (!communityAppRecordsEnabled()) {
+      throw new Error("This isn't available yet.");
+    }
+    const t = context.schema.storeListings;
+    const updated = await context.db
+      .update(t)
+      .set({ communityRemovedAt: null })
+      .where(and(eq(t.id, data.listingId), eq(t.repoDid, session.did)))
+      .returning({ id: t.id });
+    if (updated.length === 0) {
+      throw new Error("Only the account that hosts the listing can do this.");
+    }
+    if (!(await sessionAllowsCommunityRecords(session.atprotoSession))) {
+      return { needsSignIn: true };
+    }
+    const { converted } = await convertOwnedListings(
+      context.db,
+      session.client,
+      session.did,
+      data.listingId,
+    );
+    if (converted === 0) {
+      throw new Error(
+        "Couldn't publish it just now. We'll try again next time you sign in.",
+      );
+    }
+    return { needsSignIn: false };
+  });
 
 export type StoreManagedListingSummary = {
   id: string;
@@ -7847,6 +7975,9 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
       gameDefineAtUri: null,
       gameDefinePriorAtUris: [],
       gameDetails: null,
+      communityAtUri: null,
+      communityRemovedAt: null,
+      sourceUpdatedAt: null,
       reviewCount: 0,
       averageRating: null,
       favoriteCount: 0,
@@ -7918,13 +8049,18 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
     const { record } = await buildListingDetailRecordWithBlobs(
       client,
       draftRow,
-      blobOverrides,
+      await prepareListingImages(blobOverrides),
     );
     const createdAt = now.toISOString();
     record.createdAt = createdAt;
     record.updatedAt = createdAt;
 
-    const { uri } = await createListingDetailRecord(client, repoDid, record);
+    const { uri } = await createListingRecords(
+      client,
+      repoDid,
+      record,
+      communityAppRecordsEnabled() ? "app.entry" : null,
+    );
     return { uri, slug };
   });
 
@@ -8680,6 +8816,7 @@ export const directoryListingApi = {
   getProfileOwnedProductListingsQueryOptions,
   getMyProductListings,
   getMyProductListingsQueryOptions,
+  restoreCommunityRecords,
   getStoreManagedListings,
   getStoreManagedListingsQueryOptions,
   getAdminListingHeroReview,

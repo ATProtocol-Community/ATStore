@@ -3,7 +3,9 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
 import { atprotoOAuth } from "#/integrations/auth/atproto";
+import { sessionAllowsCommunityRecords } from "#/integrations/auth/community-scope";
 import { AUTH_SESSION_TOKEN_COOKIE } from "#/integrations/auth/constants";
+import { convertOwnedListings } from "#/lib/atproto/community-owner-conversion";
 import { ensureProfileSelfRecord } from "#/lib/atproto/repo-records";
 import {
   fetchBlueskyPublicProfileFields,
@@ -142,6 +144,21 @@ export const Route = createFileRoute("/api/auth/atproto/callback")({
             });
           } catch (error) {
             console.warn("Failed to ensure fyi.atstore.profile record:", error);
+          }
+
+          /**
+           * Signing in is all an owner has to do to move their listings to the community format.
+           * Runs after we respond: it can upload images, and sign-in must not wait on or fail
+           * with it. Anything left over is retried next time they sign in.
+           */
+          if (await sessionAllowsCommunityRecords(oauthSession)) {
+            void convertOwnedListings(
+              db,
+              new Client({ handler: oauthSession }),
+              did,
+            ).catch((error: unknown) => {
+              console.warn("Failed to convert owned listings:", error);
+            });
           }
 
           const isSecure = request.url.startsWith("https://");

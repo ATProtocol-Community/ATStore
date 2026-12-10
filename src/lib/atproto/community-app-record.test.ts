@@ -60,7 +60,7 @@ const listing: FyiAtstoreListingDetail = deepFreeze({
       url: "https://code.example/reader",
       label: "Source on Tangled",
     },
-    { type: "blog", url: "https://reader.example/blog" },
+    { type: "roadmap", url: "https://reader.example/roadmap" },
     { type: "other", url: "https://reader.example/press", label: "Press kit" },
   ],
 });
@@ -113,7 +113,7 @@ const communityFields = {
       label: "Source on Tangled",
       role: `${DEFS}#linkRoleSourceCode`,
     },
-    { uri: "https://reader.example/blog" },
+    { uri: "https://reader.example/roadmap" },
     { uri: "https://reader.example/press", label: "Press kit" },
   ],
   createdAt: "2026-03-02T10:00:00.000Z",
@@ -233,6 +233,12 @@ describe("convertListingToCommunityApp", () => {
       ["changelog", `${DEFS}#linkRoleChangelog`],
       ["source", `${DEFS}#linkRoleSourceCode`],
       ["status", `${DEFS}#linkRoleStatus`],
+      ["appStore", `${DEFS}#linkRoleAppStore`],
+      ["playStore", `${DEFS}#linkRolePlayStore`],
+      ["blog", "fyi.atstore.listing.sidecar#linkRoleBlog"],
+      ["community", "fyi.atstore.listing.sidecar#linkRoleCommunity"],
+      ["donate", "fyi.atstore.listing.sidecar#linkRoleDonate"],
+      ["license", "fyi.atstore.listing.sidecar#linkRoleLicense"],
     ])("gives a %s link the role %s", (type, role) => {
       const result = convertListingToCommunityApp(
         { ...listing, links: [{ type, url: "https://reader.example/page" }] },
@@ -246,7 +252,7 @@ describe("convertListingToCommunityApp", () => {
       ]);
     });
 
-    it.each(["blog", "community", "donate", "license", "constructor"])(
+    it.each(["roadmap", "constructor"])(
       "keeps a %s link without a role and reports the type",
       (type) => {
         const result = convertListingToCommunityApp(
@@ -321,7 +327,7 @@ describe("convertListingToCommunityApp", () => {
           code: "no_community_equivalent",
           sourcePath: "links[2].type",
           message:
-            'Link type "blog" has no community link role, so link 3 is kept without one.',
+            'Link type "roadmap" has no community link role, so link 3 is kept without one.',
         },
       ]);
     });
