@@ -311,6 +311,13 @@ export function parseListingDetailRecord(
   return r.ok ? r.record : null;
 }
 
+/** A record's own `updatedAt`, never in the future so a bad clock can't block later edits. */
+export function recordTimestamp(value: unknown): Date {
+  const now = new Date();
+  const parsed = typeof value === "string" ? new Date(value) : now;
+  return Number.isNaN(parsed.getTime()) || parsed > now ? now : parsed;
+}
+
 function atUriFor(did: string, rkey: string) {
   return `at://${did}/${COLLECTION.listingDetail}/${rkey}`;
 }
@@ -523,6 +530,8 @@ export async function upsertDirectoryListingFromTap(input: {
       verificationStatus: schema.storeListings.verificationStatus,
       atUri: schema.storeListings.atUri,
       gameDefineAtUri: schema.storeListings.gameDefineAtUri,
+      communityAtUri: schema.storeListings.communityAtUri,
+      sourceUpdatedAt: schema.storeListings.sourceUpdatedAt,
     })
     .from(schema.storeListings)
     .where(eq(schema.storeListings.slug, record.slug))
@@ -541,6 +550,24 @@ export async function upsertDirectoryListingFromTap(input: {
   ) {
     console.log(
       `[tap-ingest] skip superseded listing ${atUri} slug=${record.slug} — row now lives at ${existingRow.atUri ?? "(unknown)"}`,
+    );
+    return;
+  }
+
+  /**
+   * Once a listing has community records, they and `listing.detail` both describe it. Whichever was
+   * updated last wins, so a replay of an older detail must not undo a newer community edit.
+   */
+  const recordUpdatedAt = recordTimestamp(record.updatedAt);
+  if (
+    existingRow?.communityAtUri &&
+    existingRow.repoDid === did &&
+    existingRow.rkey === rkey &&
+    existingRow.sourceUpdatedAt &&
+    recordUpdatedAt < existingRow.sourceUpdatedAt
+  ) {
+    console.log(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — a newer community record is already applied`,
     );
     return;
   }
@@ -649,6 +676,7 @@ export async function upsertDirectoryListingFromTap(input: {
         productAccountHandle,
         migratedFromAtUri,
         claimPendingForDid: claimPendingForDidNext,
+        sourceUpdatedAt: recordUpdatedAt,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -675,6 +703,11 @@ export async function upsertDirectoryListingFromTap(input: {
           productAccountHandle,
           migratedFromAtUri,
           claimPendingForDid: claimPendingForDidNext,
+          sourceUpdatedAt: recordUpdatedAt,
+          /** The listing moved to another repo, so its community records didn't come with it. */
+          ...(existingRow && existingRow.repoDid !== did
+            ? { communityAtUri: null, communityRemovedAt: null }
+            : {}),
           updatedAt: now,
         },
       });
@@ -759,7 +792,7 @@ export async function upsertDirectoryListingFromTap(input: {
  * Detect a Postgres `unique_violation` (SQLSTATE 23505) on `store_listings_source_url_idx`.
  * Drizzle wraps driver errors in `DrizzleQueryError`, so the Postgres error lives on `.cause`.
  */
-function isSourceUrlUniqueViolation(err: unknown): boolean {
+export function isSourceUrlUniqueViolation(err: unknown): boolean {
   const seen = new Set<unknown>();
   let cur: unknown = err;
   while (cur && typeof cur === "object" && !seen.has(cur)) {

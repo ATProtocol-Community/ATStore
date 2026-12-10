@@ -4,6 +4,7 @@ export const NSID = {
   authThirdPartyReviews: "fyi.atstore.authThirdPartyReviews",
   profile: "fyi.atstore.profile",
   listingDetail: "fyi.atstore.listing.detail",
+  listingSidecar: "fyi.atstore.listing.sidecar",
   listingReview: "fyi.atstore.listing.review",
   listingReviewReply: "fyi.atstore.listing.reviewReply",
   listingFavorite: "fyi.atstore.listing.favorite",
@@ -58,10 +59,23 @@ export const GAMES_NSID = {
   fave: "games.atmosphere.fave",
 } as const;
 
+/**
+ * Lexicon Community app directory NSIDs (source: tangled.org/lexicon.community/lexicons).
+ * Written next to `fyi.atstore.listing.detail` by `community-listing-records.ts`. We never publish
+ * these lexicons ourselves, so they're absent from `atproto:publish-lexicons`.
+ */
+export const COMMUNITY_APP_NSID = {
+  entry: "community.lexicon.app.entry",
+  profile: "community.lexicon.app.profile",
+} as const;
+
 export const COLLECTION = {
   authBasic: NSID.authBasic,
   profile: NSID.profile,
   listingDetail: NSID.listingDetail,
+  listingSidecar: NSID.listingSidecar,
+  communityAppEntry: COMMUNITY_APP_NSID.entry,
+  communityAppProfile: COMMUNITY_APP_NSID.profile,
   listingReview: NSID.listingReview,
   listingReviewReply: NSID.listingReviewReply,
   listingFavorite: NSID.listingFavorite,

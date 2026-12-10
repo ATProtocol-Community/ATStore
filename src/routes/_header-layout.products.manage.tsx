@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   PencilLine,
   Plus,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -333,7 +334,13 @@ function ManageListingsPage() {
   const { data: listings } = useSuspenseQuery(
     directoryListingApi.getMyProductListingsQueryOptions(),
   );
+  const { data: session } = useSuspenseQuery(user.getSessionQueryOptions);
   const secondaryButton = useButtonStyles({ variant: "secondary", size: "sm" });
+  const primaryButton = useButtonStyles({ variant: "primary", size: "md" });
+
+  const did = session?.user.did;
+  const canUpgrade =
+    did && listings.some((listing) => listing.canUpgradeToCommunity);
 
   const { live: liveListings, pendingOrRejected: pendingListings } = useMemo(
     () => splitListingsByVerification(listings),
@@ -369,6 +376,26 @@ function ManageListingsPage() {
     },
     onSettled: () => {
       setDeletingListingId(null);
+    },
+  });
+
+  const communityAuthUrl = `/api/auth/atproto/authorize?${new URLSearchParams({
+    handle: did ?? "",
+    redirect: "/products/manage",
+  }).toString()}`;
+
+  const restoreCommunityMutation = useMutation({
+    mutationFn: (listingId: string) =>
+      directoryListingApi.restoreCommunityRecords({ data: { listingId } }),
+    onSuccess: async ({ needsSignIn }) => {
+      if (needsSignIn) {
+        globalThis.location.assign(communityAuthUrl);
+        return;
+      }
+      await queryClient.invalidateQueries({
+        queryKey:
+          directoryListingApi.getMyProductListingsQueryOptions().queryKey,
+      });
     },
   });
 
@@ -426,6 +453,16 @@ function ManageListingsPage() {
               : "Transfer ownership"}
           </MenuItem>
         ) : null}
+        {listing.canRestoreCommunity ? (
+          <MenuItem
+            prefix={<Sparkles size={16} aria-hidden />}
+            onPress={() => {
+              restoreCommunityMutation.mutate(listing.id);
+            }}
+          >
+            Publish for other directories
+          </MenuItem>
+        ) : null}
         <MenuSeparator />
         <MenuItem
           variant="destructive"
@@ -437,6 +474,16 @@ function ManageListingsPage() {
           Delete
         </MenuItem>
       </Menu>
+    );
+  }
+
+  function renderRestoreError(listing: MyListingRow) {
+    const { isError, error, variables } = restoreCommunityMutation;
+    if (!isError || variables !== listing.id) return null;
+    return (
+      <div role="alert" {...stylex.props(styles.transferNote)}>
+        {error.message}
+      </div>
     );
   }
 
@@ -482,6 +529,7 @@ function ManageListingsPage() {
             <div {...stylex.props(styles.tagline)}>{listing.tagline}</div>
           ) : null}
           {renderTransferNote(listing)}
+          {renderRestoreError(listing)}
           <div {...stylex.props(styles.mobileStatusLive)}>
             <StatusPill status={listing.verificationStatus} />
           </div>
@@ -533,6 +581,7 @@ function ManageListingsPage() {
         <div {...stylex.props(styles.nameCell)}>
           <div {...stylex.props(styles.nameText)}>{listing.name}</div>
           {renderTransferNote(listing)}
+          {renderRestoreError(listing)}
           <div {...stylex.props(styles.mobileStatus)}>
             <StatusPill status={listing.verificationStatus} />
           </div>
@@ -585,6 +634,31 @@ function ManageListingsPage() {
             </ButtonLink>
           }
         />
+
+        {canUpgrade ? (
+          <ShelfSection flush>
+            <div {...stylex.props(styles.callout)}>
+              <Sparkles
+                size={22}
+                aria-hidden
+                {...stylex.props(styles.calloutIcon)}
+              />
+              <div {...stylex.props(styles.calloutBody)}>
+                <div {...stylex.props(styles.calloutTitle)}>
+                  Make your listings readable by other app directories
+                </div>
+                <p {...stylex.props(styles.calloutText)}>
+                  Upgrade to the Lexicon Community app format. Just sign in
+                  again and allow it. Your reviews, favorites, and links stay
+                  the same.
+                </p>
+              </div>
+              <a href={communityAuthUrl} {...stylex.props(primaryButton)}>
+                Upgrade
+              </a>
+            </div>
+          </ShelfSection>
+        ) : null}
 
         {listings.length === 0 ? (
           <ShelfSection flush>

@@ -16,6 +16,7 @@ export const lexicons = [
             collection: [
               "fyi.atstore.profile",
               "fyi.atstore.listing.detail",
+              "fyi.atstore.listing.sidecar",
               "fyi.atstore.listing.review",
               "fyi.atstore.listing.reviewReply",
               "fyi.atstore.listing.favorite",
@@ -862,6 +863,111 @@ export const lexicons = [
             },
           },
         },
+      },
+    },
+  },
+  {
+    lexicon: 1,
+    id: "fyi.atstore.listing.sidecar",
+    defs: {
+      main: {
+        type: "record",
+        description:
+          "AT Store data for an app listing that the community.lexicon.app schemas do not hold. Published in the same repository and with the same record key as the record it extends: community.lexicon.app.profile when the key is 'self', otherwise community.lexicon.app.entry.",
+        key: "any",
+        record: {
+          type: "object",
+          required: ["slug", "categorySlug", "createdAt", "updatedAt"],
+          properties: {
+            slug: {
+              type: "string",
+              minLength: 1,
+              maxLength: 512,
+              description:
+                "Stable URL slug; unique within the publishing account.",
+            },
+            categorySlug: {
+              type: "array",
+              minLength: 1,
+              maxLength: 32,
+              items: {
+                type: "string",
+                maxLength: 256,
+              },
+              description:
+                "Browse category keys (e.g. protocol/pds). First entry is the primary category.",
+            },
+            team: {
+              type: "array",
+              maxLength: 24,
+              description: "People behind the listing, in display order.",
+              items: {
+                type: "ref",
+                ref: "#teamMember",
+              },
+            },
+            game: {
+              type: "string",
+              format: "at-uri",
+              maxLength: 8192,
+              description:
+                "AT URI of a games.atmosphere.define record describing this listing as a game.",
+            },
+            migratedFromAtUri: {
+              type: "string",
+              format: "at-uri",
+              maxLength: 8192,
+              description:
+                "When the listing moved from another repository, the at:// URI of its earlier record there.",
+            },
+            createdAt: {
+              type: "string",
+              format: "datetime",
+            },
+            updatedAt: {
+              type: "string",
+              format: "datetime",
+            },
+          },
+        },
+      },
+      teamMember: {
+        type: "object",
+        required: ["did"],
+        properties: {
+          did: {
+            type: "string",
+            format: "did",
+            description: "The team member's account.",
+          },
+          role: {
+            type: "string",
+            maxLength: 640,
+            maxGraphemes: 64,
+            description:
+              "Free-form role on the team, e.g. 'Developer' or 'Design'.",
+          },
+        },
+      },
+      linkRoleBlog: {
+        type: "token",
+        description:
+          "Blog or news. For the role of a community.lexicon.app.defs#link.",
+      },
+      linkRoleCommunity: {
+        type: "token",
+        description:
+          "Community space such as a chat or forum. For the role of a community.lexicon.app.defs#link.",
+      },
+      linkRoleDonate: {
+        type: "token",
+        description:
+          "Donation or funding page. For the role of a community.lexicon.app.defs#link.",
+      },
+      linkRoleLicense: {
+        type: "token",
+        description:
+          "License. For the role of a community.lexicon.app.defs#link.",
       },
     },
   },
