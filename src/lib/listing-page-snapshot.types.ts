@@ -1,6 +1,7 @@
 import type { FundingDetail } from "#/lib/atproto/load-funding-summaries";
 import type { DirectoryCategoryTreeNode } from "#/lib/directory-categories";
 import type { SummaryScopeHumanRow } from "#/lib/oauth-listing-auth-probe";
+import type { InstallableWebApp } from "#/lib/web-app-manifest";
 
 /** Bump when the JSON shape changes; readers should tolerate unknown fields. */
 export const LISTING_PAGE_SNAPSHOT_VERSION = 1;
@@ -125,4 +126,6 @@ export type StoreListingPageSnapshotPayload = {
   ecosystemChildren: Array<DirectoryCategoryTreeNode> | null;
   /** Absent on snapshots built before the team section shipped. */
   team?: Array<SnapshotTeamMember>;
+  /** Installable from the product page. Absent on snapshots built before this shipped. */
+  webApp?: InstallableWebApp | null;
 };

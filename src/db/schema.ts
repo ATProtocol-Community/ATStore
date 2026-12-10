@@ -10,6 +10,7 @@ import type { StoreListingPageSnapshotPayload } from "#/lib/listing-page-snapsho
 import type { DirectoryOAuthLexiconHubData } from "#/lib/oauth-lexicon-hub.types";
 import type { OAuthAuthProbeReport } from "#/lib/oauth-listing-auth-probe";
 import type { StoreListingOauthDiscoveryDetail } from "#/lib/oauth-listing-oauth-discovery.types";
+import type { WebAppProbeResult } from "#/lib/web-app-manifest";
 
 import { relations, sql } from "drizzle-orm";
 import {
@@ -767,6 +768,28 @@ export const storeListingBlueskyPosts = pgTable(
     ).on(table.storeListingId),
   }),
 );
+
+/**
+ * Whether the app at a listing's `external_url` can be installed from our product page
+ * (has a usable web app manifest). Checked when a listing is ingested and by the OAuth
+ * probe cron; see `lib/listing-web-app-sync.ts`.
+ */
+export const storeListingWebApps = pgTable("store_listing_web_apps", {
+  storeListingId: uuid("store_listing_id")
+    .primaryKey()
+    .references(() => storeListings.id, { onDelete: "cascade" }),
+  /** The `external_url` this result is for; stale once the listing's URL changes. */
+  probedUrl: text("probed_url").notNull(),
+  status: text("status").$type<WebAppProbeResult["status"]>().notNull(),
+  /** Why it isn't installable, or what went wrong. */
+  reason: text("reason"),
+  manifestUrl: text("manifest_url"),
+  /** Set only when the manifest has no `id` of its own. */
+  manifestId: text("manifest_id"),
+  probedAt: timestamp("probed_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
 
 /**
  * Periodic OAuth / auth-metadata probe keyed by storefront `external_url` (see
