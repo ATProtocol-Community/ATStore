@@ -6,6 +6,8 @@ import { useState, useSyncExternalStore } from "react";
 import type { InstallableWebApp } from "../../../lib/web-app-manifest";
 
 import { Button } from "../../../design-system/button";
+import { getHomeScreenSteps } from "../../../lib/ios-home-screen";
+import { HomeScreenDialog } from "./HomeScreenDialog";
 
 /** Web Install API: on by default in Chrome and Edge 158+ on desktop. */
 type InstallingNavigator = Navigator & {
@@ -17,32 +19,39 @@ type InstallingNavigator = Navigator & {
 
 const subscribe = () => () => {};
 
-/** False on the server and while hydrating, so the button appears after that. */
-function useCanInstallWebApps() {
+/** How this browser installs web apps. Null on the server and while hydrating. */
+function useInstallMethod() {
   return useSyncExternalStore(
     subscribe,
-    () => "install" in navigator,
-    () => false,
+    () => ("install" in navigator ? "browser" : getHomeScreenSteps(navigator)),
+    () => null,
   );
 }
 
 /**
- * Installs the listing's web app (PWA) without leaving the product page. Renders
- * nothing in browsers that can't install another site's app.
+ * Installs the listing's web app (PWA): from the browser's own prompt where a page
+ * can ask for it, with instructions on iPhone and iPad, and otherwise nothing.
  */
 export function InstallWebAppButton({
   name,
+  url,
   webApp,
   style,
 }: {
   name: string;
+  url: string;
   webApp: InstallableWebApp;
   style?: StyleXStyles;
 }) {
-  const canInstall = useCanInstallWebApps();
+  const method = useInstallMethod();
   const [status, setStatus] = useState<"idle" | "pending" | "failed">("idle");
 
-  if (!canInstall) return null;
+  if (!method) return null;
+  if (method !== "browser") {
+    return (
+      <HomeScreenDialog name={name} url={url} steps={method} style={style} />
+    );
+  }
 
   async function install() {
     setStatus("pending");

@@ -276,6 +276,7 @@ export function ListingHeader({
           <InstallWebAppButton
             key={webApp.manifestUrl}
             name={listing.name}
+            url={primaryUrl}
             webApp={webApp}
             style={styles.primary}
           />
