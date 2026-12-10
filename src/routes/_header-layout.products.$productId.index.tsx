@@ -310,6 +310,7 @@ function ProductPage() {
         listing={listing}
         productId={productId}
         productSlug={productSlug}
+        webApp={page.webApp ?? null}
       />
 
       {listing.heroImageUrl ? (

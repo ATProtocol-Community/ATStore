@@ -26,6 +26,7 @@ import { resolveAtprotoPdsBaseUrl } from "#/lib/atproto/resolve-atproto-pds";
 import { linkListingToGameDefine } from "#/lib/atproto/tap-game-sync";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
+import { syncListingWebApp } from "#/lib/listing-web-app-sync";
 import { pruneReplacedProductAccountMentions } from "#/lib/trending/prune-replaced-product-account-mentions";
 import { and, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -772,6 +773,21 @@ export async function upsertDirectoryListingFromTap(input: {
       console.warn(
         `[tap-ingest] mention prune failed slug=${record.slug} id=${saved.id}`,
         pruneError,
+      );
+    }
+  }
+
+  if (saved?.id && verificationStatus !== "rejected") {
+    try {
+      await syncListingWebApp(
+        db,
+        { id: saved.id, externalUrl: record.externalUrl ?? null },
+        { onlyIfUrlChanged: true },
+      );
+    } catch (webAppError) {
+      console.warn(
+        `[tap-ingest] web app check failed slug=${record.slug} id=${saved.id}`,
+        webAppError,
       );
     }
   }

@@ -8,6 +8,7 @@ import { Fragment } from "react";
 import { Link as AriaLink } from "react-aria-components";
 
 import type { DirectoryListingDetail } from "../../../integrations/tanstack-query/api-directory-listings.functions";
+import type { InstallableWebApp } from "../../../lib/web-app-manifest";
 
 import { Button } from "../../../design-system/button";
 import { animationDuration } from "../../../design-system/theme/animations.stylex";
@@ -23,6 +24,7 @@ import { LISTING_ICON_TRANSITION } from "../../../lib/view-transitions";
 import { BlueskyIcon } from "../../bluesky-icon";
 import { MIN_REVIEWS_FOR_AVERAGE, formatReviewCount } from "../format";
 import { ListingIcon } from "../ListingIcon";
+import { InstallWebAppButton } from "./InstallWebAppButton";
 import {
   APP_STORE_LABELS,
   getAppStoreKind,
@@ -153,10 +155,13 @@ export function ListingHeader({
   listing,
   productId,
   productSlug,
+  webApp,
 }: {
   listing: DirectoryListingDetail;
   productId: string;
   productSlug: string;
+  /** Set when the listing's site can be installed as an app. */
+  webApp: InstallableWebApp | null;
 }) {
   const isGame = listing.listingType === "game";
   const gameStatus = isGame ? getGameStatus(listing.game?.status) : null;
@@ -267,6 +272,14 @@ export function ListingHeader({
             {APP_STORE_LABELS[store.kind]}
           </ButtonLink>
         ))}
+        {primaryUrl && webApp ? (
+          <InstallWebAppButton
+            key={webApp.manifestUrl}
+            name={listing.name}
+            webApp={webApp}
+            style={styles.primary}
+          />
+        ) : null}
         {primaryUrl ? (
           <ButtonLink
             to={primaryUrl}

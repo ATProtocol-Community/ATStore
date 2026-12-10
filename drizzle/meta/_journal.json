@@ -330,6 +330,13 @@
       "when": 1779800000000,
       "tag": "0047_store_listing_community_records",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1779900000000,
+      "tag": "0048_store_listing_web_apps",
+      "breakpoints": true
     }
   ]
 }

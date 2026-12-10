@@ -17,6 +17,7 @@ import type {
   StoreListingPageSnapshotPayload,
 } from "#/lib/listing-page-snapshot.types";
 import type { SummaryScopeHumanRow } from "#/lib/oauth-listing-auth-probe";
+import type { InstallableWebApp } from "#/lib/web-app-manifest";
 import type { AtprotoSessionContext } from "#/middleware/auth";
 import type { SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -1246,6 +1247,23 @@ async function fetchStoreListingOAuthProbe(
     scopeHumanReadable,
     oauthLexiconKeys: row.oauthLexiconKeys ?? [],
   };
+}
+
+/** The listing's installable web app, if the last check of its current URL found one. */
+async function loadListingWebApp(
+  db: Database,
+  listingId: string,
+  externalUrl: string | null,
+): Promise<InstallableWebApp | null> {
+  const webApps = dbSchema.storeListingWebApps;
+  const [row] = await db
+    .select()
+    .from(webApps)
+    .where(eq(webApps.storeListingId, listingId))
+    .limit(1);
+  if (row?.status !== "installable" || !row.manifestUrl) return null;
+  if (row.probedUrl !== externalUrl?.trim()) return null;
+  return { manifestUrl: row.manifestUrl, manifestId: row.manifestId };
 }
 
 async function germDmHrefForMirroredRepoDid(input: {
@@ -8603,6 +8621,7 @@ export async function refreshListingPageSnapshot(
     .select({
       categorySlugs: dbSchema.storeListings.categorySlugs,
       team: dbSchema.storeListings.team,
+      externalUrl: dbSchema.storeListings.externalUrl,
     })
     .from(dbSchema.storeListings)
     .where(eq(dbSchema.storeListings.id, listingId))
@@ -8617,6 +8636,7 @@ export async function refreshListingPageSnapshot(
     relatedByLexicon,
     categoryTree,
     team,
+    webApp,
   ] = await Promise.all([
     loadDirectoryListingReviewsForContext(
       ctx,
@@ -8646,6 +8666,7 @@ export async function refreshListingPageSnapshot(
     ),
     loadDirectoryCategoryTreeForContext(ctx),
     loadListingTeamProfiles(row?.team ?? null),
+    loadListingWebApp(db, listingId, row?.externalUrl ?? null),
   ]);
 
   const ecosystemRootId = getAppEcosystemRootCategoryId(
@@ -8671,6 +8692,7 @@ export async function refreshListingPageSnapshot(
     relatedByLexicon: relatedByLexicon.listings,
     ecosystemChildren: ecosystemNode?.children ?? null,
     team,
+    webApp,
   } satisfies StoreListingPageSnapshotPayload);
 
   const now = new Date();
