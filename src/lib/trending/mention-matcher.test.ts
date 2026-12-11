@@ -641,3 +641,105 @@ describe("matchPostToListings", () => {
     expect(byId.get("h")?.confidence).toBeGreaterThanOrEqual(0.9);
   });
 });
+
+describe("app store links", () => {
+  const listings = [
+    {
+      id: "steam-game",
+      name: "The Tolerance Group",
+      slug: "the-tolerance-group",
+      sourceUrl:
+        "https://store.steampowered.com/app/4767900/The_Tolerance_Group/",
+      externalUrl:
+        "https://store.steampowered.com/app/4767900/The_Tolerance_Group/",
+      productAccountHandle: null,
+    },
+    {
+      id: "chrome-ext",
+      name: "Bluesky Boost",
+      slug: "bluesky-boost",
+      sourceUrl: "https://bluesky-boost.example",
+      externalUrl:
+        "https://chromewebstore.google.com/detail/bluesky-boost/ljklpncoodeianjojfaochdbbinecojb",
+      productAccountHandle: null,
+    },
+    {
+      id: "play-app",
+      name: "Skywalker",
+      slug: "skywalker",
+      sourceUrl: "https://skywalker.example",
+      externalUrl:
+        "https://play.google.com/store/apps/details?id=com.gmail.mfnboer.skywalker",
+      productAccountHandle: null,
+    },
+  ];
+  const index = buildListingMentionIndex(listings);
+  const match = (url: string) =>
+    matchPostToListings({ index, text: "look", urls: [url], facetHandles: [] })
+      .map((h) => h.storeListingId)
+      .toSorted();
+
+  it("ignores links to other items on the same store", () => {
+    expect(match("https://store.steampowered.com/app/570/Dota_2/")).toEqual([]);
+    expect(
+      match(
+        "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh",
+      ),
+    ).toEqual([]);
+    expect(
+      match("https://play.google.com/store/apps/details?id=com.bsky.app"),
+    ).toEqual([]);
+    expect(match("https://store.steampowered.com/")).toEqual([]);
+  });
+
+  it("matches the same item despite locale, slug or tracking differences", () => {
+    expect(
+      match("https://store.steampowered.com/app/4767900/?utm_source=bsky"),
+    ).toEqual(["steam-game"]);
+    expect(
+      match(
+        "https://chromewebstore.google.com/detail/ljklpncoodeianjojfaochdbbinecojb?hl=en",
+      ),
+    ).toEqual(["chrome-ext"]);
+    expect(
+      match(
+        "https://chrome.google.com/webstore/detail/bluesky-boost/ljklpncoodeianjojfaochdbbinecojb",
+      ),
+    ).toEqual(["chrome-ext"]);
+    expect(
+      match(
+        "https://play.google.com/store/apps/details?hl=de&id=com.gmail.mfnboer.skywalker",
+      ),
+    ).toEqual(["play-app"]);
+  });
+
+  it("matches App Store links by app id across storefronts", () => {
+    const ios = buildListingMentionIndex([
+      {
+        id: "ios",
+        name: "Exact iOS App",
+        slug: "exact-ios-app",
+        sourceUrl: "https://exact-ios-app.dev",
+        externalUrl: "https://apps.apple.com/us/app/exact-ios-app/id4242424242",
+        productAccountHandle: null,
+      },
+    ]);
+    const hits = matchPostToListings({
+      index: ios,
+      text: "",
+      urls: ["https://apps.apple.com/gb/app/id4242424242"],
+      facetHandles: [],
+    });
+    expect(hits.map((h) => h.storeListingId)).toEqual(["ios"]);
+  });
+
+  it("does not match store hosts through standard.site posts", () => {
+    const hits = matchPostToListings({
+      index,
+      text: "new post on standard.site",
+      urls: ["https://store.steampowered.com/app/570/Dota_2/"],
+      facetHandles: [],
+    });
+    expect(hits).toEqual([]);
+  });
+});
