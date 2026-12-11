@@ -11,7 +11,7 @@ import {
   toggleBrowseFilter,
   validateBrowseSearch,
 } from "./browse-listings";
-import { storeStats } from "./store-stats";
+import { storeStats, validateStatsSearch } from "./store-stats";
 
 function listing(overrides: Partial<BrowseListing>): BrowseListing {
   return {
@@ -277,62 +277,141 @@ describe("store stats", () => {
   });
   const catalog = [sunday, monday, old];
 
-  it("splits weeks at Monday UTC and keeps older listings in the totals", () => {
-    const stats = storeStats(catalog, {}, now);
+  const activity = {
+    favorites: [
+      { id: old.id, day: "2026-01-04", count: 2 },
+      { id: monday.id, day: "2026-01-05", count: 1 },
+      { id: sunday.id, day: "2025-12-29", count: 3 },
+    ],
+    reviews: [{ id: monday.id, day: "2026-01-05", count: 2 }],
+    mentions: [
+      { id: old.id, day: "2026-01-05", count: 5 },
+      { id: "private", day: "2026-01-05", count: 80 },
+    ],
+  };
+
+  it("splits weeks at Monday UTC and keeps older listings in catalog totals", () => {
+    const stats = storeStats(catalog, activity, { range: "12w" }, now);
     expect(stats).toMatchObject({
       total: 3,
-      spaces: 1,
       favorites: 10,
       reviews: 2,
+      current: { listings: 2, favorites: 6, mentions: 5 },
     });
-    expect(stats.weeks).toHaveLength(12);
-    expect(stats.weeks.slice(-3)).toEqual([
-      { date: "2025-12-22", count: 0, spaces: 0 },
-      { date: "2025-12-29", count: 1, spaces: 0 },
-      { date: "2026-01-05", count: 1, spaces: 1 },
+    expect(stats.buckets).toHaveLength(12);
+    expect(
+      stats.buckets.slice(-3).map((b) => [b.date, b.current.listings]),
+    ).toEqual([
+      ["2025-12-22", 0],
+      ["2025-12-29", 1],
+      ["2026-01-05", 1],
     ]);
-    expect(stats.favoritesRank.map((item) => item.name)).toEqual([
-      "Old",
-      "Sunday",
-    ]);
-    expect(stats.newest[0].name).toBe("Monday");
+    expect(stats.leaders.map((row) => row.name)).toEqual(["Monday", "Sunday"]);
   });
-
-  it("filters by current Spaces support before counting and selecting weeks", () => {
+  it("uses event dates even when the listing predates both periods", () => {
     const stats = storeStats(
       catalog,
-      { has: "spaces", week: "2025-12-29" },
+      activity,
+      { range: "7d", metric: "favorites" },
+      now,
+    );
+    expect(stats.current.favorites).toBe(3);
+    expect(stats.previous.favorites).toBe(3);
+    expect(stats.leaders[0]).toMatchObject({
+      name: "Old",
+      count: 2,
+      trend: [0, 0, 0, 0, 0, 2, 0],
+    });
+    expect(stats.buckets.at(-1)).toMatchObject({
+      date: "2026-01-05",
+      priorDate: "2025-12-29",
+      previous: { favorites: 3 },
+    });
+  });
+  it("filters every series and ranking by current Spaces support", () => {
+    const stats = storeStats(
+      catalog,
+      activity,
+      { has: "spaces", date: "2026-01-04" },
       now,
     );
     expect(stats).toMatchObject({
       total: 1,
-      spaces: 1,
-      reviews: 2,
-      favorites: 0,
-      selected: { count: 0 },
-      newest: [],
-      favoritesRank: [],
+      current: { listings: 1, favorites: 1, mentions: 0, reviews: 2 },
+      selected: "2026-01-04",
+      leaders: [],
     });
   });
-
-  it("limits both rankings to the selected cohort without changing the chart", () => {
-    const stats = storeStats(catalog, { week: "2025-12-29" }, now);
-    expect(stats.newest.map((item) => item.name)).toEqual(["Sunday"]);
-    expect(stats.favoritesRank).toEqual(stats.newest);
-    expect(stats.weeks.at(-1)?.count).toBe(1);
-  });
-
-  it("ignores expired weeks and limits the response to summary rows", () => {
+  it("limits rankings to the selected day without changing the chart", () => {
     const stats = storeStats(
-      Array.from({ length: 12 }, (_, i) =>
-        listing({ name: String(i), favoriteCount: i }),
-      ),
-      { week: "2020-01-06" },
+      catalog,
+      activity,
+      { metric: "favorites", date: "2026-01-05" },
+      now,
+    );
+    expect(stats.leaders.map((item) => item.name)).toEqual(["Monday"]);
+    expect(stats.current.favorites).toBe(6);
+  });
+  it("excludes URL-only matches for the Bluesky platform", () => {
+    const item = listing({ name: "Bluesky", categorySlugs: ["apps/bluesky"] });
+    const hits = { id: item.id, day: "2026-01-05", count: 2 };
+    expect(
+      storeStats(
+        [item],
+        { ...activity, mentions: [hits, { ...hits, byUrl: true }] },
+        {},
+        now,
+      ).current.mentions,
+    ).toBe(2);
+  });
+  it("clamps pagination, ignores expired dates and limits the response to summary rows", () => {
+    const stats = storeStats(
+      Array.from({ length: 12 }, (_, i) => listing({ name: String(i) })),
+      activity,
+      { date: "2020-01-06", page: 77 },
       now,
     );
     expect(stats.selected).toBeUndefined();
-    expect(stats.newest).toHaveLength(8);
-    expect(stats.favoritesRank).toHaveLength(8);
-    expect(stats.newest[0]).not.toHaveProperty("searchText");
+    expect(stats.page).toBe(2);
+    expect(stats.leaders).toHaveLength(4);
+    expect(stats.leaders[0].rank).toBe(9);
+    expect(stats.leaders[0]).not.toHaveProperty("searchText");
+  });
+  it("does not count the same app twice for a shared namespace", () => {
+    const dataNsids = ["app.bsky.feed.post", "app.bsky.actor.profile"];
+    const stats = storeStats(
+      catalog.map((item) => ({ ...item, dataNsids })),
+      activity,
+      {},
+      now,
+    );
+    expect(stats.producers[0]).toMatchObject({ id: "app.bsky", count: 3 });
+  });
+  it("keeps the whole store as the monthly denominator across filters and year boundaries", () => {
+    const stats = storeStats(
+      [
+        ...catalog,
+        listing({ name: "December", createdAt: "2025-12-31T23:59:59.999Z" }),
+      ],
+      activity,
+      { has: "spaces" },
+      now,
+    );
+    expect(stats.months.slice(-2)).toMatchObject([
+      { month: "2025-12", total: 1, spaces: 0 },
+      { month: "2026-01", total: 2, spaces: 1 },
+    ]);
+    expect(stats.months[0].total).toBe(0);
+  });
+  it("discards malformed query values", () => {
+    expect(
+      validateStatsSearch({
+        date: ["2026-01-05"],
+        page: -1,
+        metric: "invalid",
+        range: "__proto__",
+        has: "any",
+      }),
+    ).toEqual({});
   });
 });

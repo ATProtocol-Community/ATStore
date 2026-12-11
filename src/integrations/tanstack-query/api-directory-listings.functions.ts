@@ -3008,13 +3008,74 @@ const getBrowsePage = createServerFn({ method: "GET" })
     );
   });
 
+async function loadActivity(context: {
+  db: Database;
+  schema: typeof dbSchema;
+}) {
+  const {
+    storeListingReviews: r,
+    storeListingFavorites: f,
+    storeListingMentions: m,
+  } = context.schema;
+  const since = sql`now() - interval '105 weeks'`;
+  const day = (column: AnyPgColumn) =>
+    sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD')`;
+  const inWindow = (column: AnyPgColumn) =>
+    sql`${column} between ${since} and now()`;
+  const byUrl = sql<boolean>`${m.matchType} = 'url'`;
+  const [favorites, reviews, mentions] = await Promise.all([
+    context.db
+      .select({
+        id: f.storeListingId,
+        day: day(f.favoriteCreatedAt),
+        count: count(),
+      })
+      .from(f)
+      .where(inWindow(f.favoriteCreatedAt))
+      .groupBy(f.storeListingId, day(f.favoriteCreatedAt)),
+    context.db
+      .select({
+        id: r.storeListingId,
+        day: day(r.reviewCreatedAt),
+        count: count(),
+      })
+      .from(r)
+      .where(inWindow(r.reviewCreatedAt))
+      .groupBy(r.storeListingId, day(r.reviewCreatedAt)),
+    context.db
+      .select({
+        id: m.storeListingId,
+        day: day(m.postCreatedAt),
+        byUrl,
+        count: count(),
+      })
+      .from(m)
+      .where(inWindow(m.postCreatedAt))
+      .groupBy(m.storeListingId, day(m.postCreatedAt), byUrl),
+  ]);
+  return { favorites, reviews, mentions };
+}
+
+// Share daily rollups across filters for the lifetime of the browse cache.
+const activityByCatalog = new WeakMap<
+  ReadonlyArray<BrowseListing>,
+  ReturnType<typeof loadActivity>
+>();
+
 const getStoreStats = createServerFn({ method: "GET" })
   .middleware([dbMiddleware])
   .inputValidator(validateStatsSearch)
   .handler(async ({ data, context }) => {
-    const listings = await getCachedBrowseListings(context);
+    const catalog = await getCachedBrowseListings(context);
+    let activity = activityByCatalog.get(catalog);
+    if (!activity) {
+      activity = loadActivity(context);
+      activityByCatalog.set(catalog, activity);
+      activity.catch(() => activityByCatalog.delete(catalog));
+    }
     return storeStats(
-      listings.filter((listing) => !isProtocolListing(listing)),
+      catalog.filter((item) => !isProtocolListing(item)),
+      await activity,
       data,
     );
   });
