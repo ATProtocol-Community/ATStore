@@ -25,57 +25,76 @@ import { chartColor } from "./chart.stylex";
 import { date, names, number } from "./format";
 
 const styles = stylex.create({
-  // Metric tiles: one per measure, the selected one raised like a card.
-  tiles: {
-    gap: { default: 8, [breakpoints.md]: 12 },
-    display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(2,minmax(0,1fr))",
-      [breakpoints.md]: "repeat(4,minmax(0,1fr))",
-    },
-    marginBottom: { default: 12, [breakpoints.md]: 16 },
-  },
-  tile: {
-    padding: { default: 14, [breakpoints.md]: 18 },
-    borderColor: { default: "transparent", ":hover": uiColor.border1 },
-    borderRadius: 16,
-    borderStyle: "solid",
-    borderWidth: 1,
-    textDecoration: "none",
-    backgroundColor: { default: "transparent", ":hover": uiColor.component1 },
-    color: uiColor.text2,
-    display: "flex",
-    flexDirection: "column",
-    rowGap: 6,
-    transitionDuration: animationDuration.default,
-    transitionProperty: "background-color, border-color, box-shadow",
-  },
-  tileActive: {
-    borderColor: { default: uiColor.border1, ":hover": uiColor.border1 },
-    backgroundColor: { default: uiColor.bg, ":hover": uiColor.bg },
-    boxShadow: shadow.sm,
-  },
-  tileLabel: {
-    color: uiColor.text1,
-    fontSize: 13,
-    fontWeight: fontWeight.semibold,
-  },
-  tileValue: {
-    fontFamily: fontFamily.title,
-    fontSize: { default: 28, [breakpoints.md]: 36 },
-    fontWeight: fontWeight.bold,
-    letterSpacing: "-0.03em",
-    lineHeight: 1,
-  },
-  tileDelta: {
+  // Metric tabs: an underlined row, each with its current count.
+  tabs: {
     alignItems: "center",
-    color: uiColor.text1,
-    columnGap: 4,
+    columnGap: { default: 4, [breakpoints.md]: 32 },
+    display: "flex",
+    justifyContent: {
+      default: "space-between",
+      [breakpoints.md]: "flex-start",
+    },
+    borderBottomColor: uiColor.border2,
+    borderBottomStyle: "solid",
+    borderBottomWidth: 1,
+  },
+  tab: {
+    paddingBlock: 14,
+    textDecoration: "none",
+    color: { default: uiColor.text1, ":hover": uiColor.text2 },
+    fontSize: { default: 13, [breakpoints.sm]: 15 },
+    fontWeight: fontWeight.semibold,
+    transitionDuration: animationDuration.default,
+    transitionProperty: "color",
+  },
+  tabValue: {
+    display: { default: "none", [breakpoints.sm]: "inline" },
+    fontFamily: fontFamily.mono,
+    fontSize: 13,
+    fontWeight: fontWeight.normal,
+    marginLeft: 5,
+  },
+  selected: { boxShadow: "inset 0 -2px currentColor", color: uiColor.text2 },
+
+  // Headline number for the selected metric.
+  mast: {
+    marginBlock: { default: 20, [breakpoints.md]: 28 },
+    alignItems: "flex-end",
+    columnGap: 12,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: 12,
+    justifyContent: "space-between",
+    rowGap: 8,
+  },
+  hero: {
+    margin: 0,
+    alignItems: "baseline",
+    color: uiColor.text2,
+    columnGap: 12,
+    display: "flex",
+    flexWrap: "wrap",
+    fontFamily: fontFamily.title,
+    fontSize: { default: 21, [breakpoints.md]: 28 },
+    fontWeight: fontWeight.bold,
+    letterSpacing: "-0.03em",
+    lineHeight: 1.1,
+    marginBottom: 10,
+  },
+  total: {
+    fontSize: { default: 46, [breakpoints.md]: 68 },
+    letterSpacing: "-0.05em",
+    lineHeight: 1,
+  },
+  summary: {
+    alignItems: "center",
+    color: uiColor.text1,
+    columnGap: 6,
+    display: "flex",
+    flexWrap: "wrap",
+    fontSize: 14,
     rowGap: 2,
   },
+  delta: { alignItems: "center", columnGap: 2, display: "inline-flex" },
   up: { color: uiColor.text2, fontWeight: fontWeight.semibold },
 
   card: {
@@ -95,14 +114,6 @@ const styles = stylex.create({
     justifyContent: "space-between",
     rowGap: 6,
     marginBottom: 6,
-  },
-  title: {
-    margin: 0,
-    color: uiColor.text2,
-    fontFamily: fontFamily.title,
-    fontSize: { default: 19, [breakpoints.md]: 22 },
-    fontWeight: fontWeight.bold,
-    letterSpacing: "-0.017em",
   },
   subtle: { color: uiColor.text1, fontSize: 13, lineHeight: 1.5 },
   tool: {
@@ -411,27 +422,36 @@ function csv(data: StatsData) {
   );
 }
 
-function Delta({ current, previous }: { current: number; previous: number }) {
-  if (current === previous) return <span>No change</span>;
-  if (previous === 0) return <span {...stylex.props(styles.up)}>New</span>;
+function Delta({
+  current,
+  previous,
+  span,
+}: {
+  current: number;
+  previous: number;
+  span: string;
+}) {
+  if (current === previous)
+    return <span>Unchanged vs the previous {span}</span>;
+  if (previous === 0) return <span>None in the previous {span}</span>;
   const change = (current - previous) / previous;
   const Icon = change > 0 ? ArrowUpRight : ArrowDownRight;
+  const percent = Math.abs(Math.round(change * 100));
   return (
-    <span
-      {...stylex.props(styles.tileDelta, change > 0 && styles.up)}
-      aria-label={
-        (change > 0 ? "Up " : "Down ") +
-        Math.abs(Math.round(change * 100)) +
-        "% from the previous period"
-      }
-    >
-      <Icon size={13} aria-hidden />
-      {Math.abs(Math.round(change * 100))}%
+    <span>
+      <span {...stylex.props(styles.delta, change > 0 && styles.up)}>
+        <Icon size={14} aria-hidden />
+        <span>
+          {change > 0 ? "Up " : "Down "}
+          {percent}%
+        </span>
+      </span>{" "}
+      vs the previous {span}
     </span>
   );
 }
 
-function MetricTiles({
+function MetricTabs({
   data,
   search,
 }: {
@@ -439,7 +459,7 @@ function MetricTiles({
   search: StatsSearch;
 }) {
   return (
-    <nav aria-label="Activity metric" {...stylex.props(styles.tiles)}>
+    <nav aria-label="Activity metric" {...stylex.props(styles.tabs)}>
       {metrics.map((key) => (
         <Link
           key={key}
@@ -447,24 +467,11 @@ function MetricTiles({
           search={{ ...search, metric: key, page: undefined }}
           resetScroll={false}
           aria-current={data.metric === key ? "page" : undefined}
-          {...stylex.props(
-            styles.tile,
-            data.metric === key && styles.tileActive,
-          )}
+          {...stylex.props(styles.tab, data.metric === key && styles.selected)}
         >
-          <span {...stylex.props(styles.tileLabel)}>{label(key)}</span>
-          <span {...stylex.props(styles.tileValue)}>
+          {label(key)}{" "}
+          <span {...stylex.props(styles.tabValue)}>
             {number.format(data.current[key])}
-          </span>
-          <span {...stylex.props(styles.tileDelta)}>
-            <Delta current={data.current[key]} previous={data.previous[key]} />
-            {key !== "listings" && data.reach[key] > 0 && (
-              <span>
-                {"· " +
-                  number.format(data.reach[key]) +
-                  (data.reach[key] === 1 ? " app" : " apps")}
-              </span>
-            )}
           </span>
         </Link>
       ))}
@@ -548,26 +555,48 @@ export function Activity({
 
   return (
     <section aria-label="Activity">
-      <MetricTiles data={data} search={search} />
+      <MetricTabs data={data} search={search} />
+      <div {...stylex.props(styles.mast)}>
+        <div>
+          <h2 {...stylex.props(styles.hero)}>
+            <span {...stylex.props(styles.total)}>
+              {number.format(data.current[metric])}
+            </span>{" "}
+            {caption}
+          </h2>
+          <div {...stylex.props(styles.summary)}>
+            <span>
+              {date(start.date)} – {date(data.asOf)} ·
+            </span>
+            <Delta
+              current={data.current[metric]}
+              previous={data.previous[metric]}
+              span={buckets.length + " " + interval + "s"}
+            />
+            {metric !== "listings" && data.reach[metric] > 0 && (
+              <span>
+                {"· " +
+                  number.format(data.reach[metric]) +
+                  (data.reach[metric] === 1 ? " app" : " apps")}
+              </span>
+            )}
+          </div>
+        </div>
+        <a
+          aria-label="Download activity CSV"
+          download={`atstore-${data.range}-${start.date}.csv`}
+          href={csv(data)}
+          {...stylex.props(styles.tool)}
+        >
+          <Download size={15} aria-hidden /> CSV
+        </a>
+      </div>
       <div {...stylex.props(styles.card)}>
         <div {...stylex.props(styles.head)}>
-          <div>
-            <h2 {...stylex.props(styles.title)}>
-              {names[metric]} per {interval}
-            </h2>
-            <div {...stylex.props(styles.subtle)}>
-              {date(start.date)} – {date(data.asOf)} · dashed line is the
-              previous {buckets.length} {interval}s · UTC
-            </div>
-          </div>
-          <a
-            aria-label="Download activity CSV"
-            download={`atstore-${data.range}-${start.date}.csv`}
-            href={csv(data)}
-            {...stylex.props(styles.tool)}
-          >
-            <Download size={15} aria-hidden /> CSV
-          </a>
+          <span {...stylex.props(styles.subtle)}>
+            {names[metric]} per {interval} · dashed line is the previous{" "}
+            {buckets.length} {interval}s · UTC
+          </span>
         </div>
         <div {...stylex.props(styles.chart, !showLegend && styles.single)}>
           <div>
