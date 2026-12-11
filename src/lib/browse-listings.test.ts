@@ -291,7 +291,12 @@ describe("store stats", () => {
   };
 
   it("splits weeks at Monday UTC and keeps older listings in catalog totals", () => {
-    const stats = storeStats(catalog, activity, { range: "12w" }, now);
+    const stats = storeStats(
+      catalog,
+      activity,
+      { range: "12w", metric: "listings" },
+      now,
+    );
     expect(stats).toMatchObject({
       total: 3,
       favorites: 10,
@@ -328,19 +333,61 @@ describe("store stats", () => {
       previous: { favorites: 3 },
     });
   });
-  it("filters every series and ranking by current Spaces support", () => {
+  it("aligns hourly drilldowns and the prior day in UTC", () => {
+    const mentions = [
+      "2026-01-03T08:59:59Z",
+      "2026-01-03T09:00:00Z",
+      "2026-01-04T08:59:59Z",
+      "2026-01-04T09:00:00Z",
+      "2026-01-05T08:00:00Z",
+    ].map((day) => ({ day, id: monday.id, count: 1 }));
     const stats = storeStats(
       catalog,
-      activity,
-      { has: "spaces", date: "2026-01-04" },
+      { ...activity, mentions },
+      validateStatsSearch({ range: "24h", date: "2026-01-04T09:00Z" }),
       now,
     );
-    expect(stats).toMatchObject({
-      total: 1,
-      current: { listings: 1, favorites: 1, mentions: 0, reviews: 2 },
-      selected: "2026-01-04",
-      leaders: [],
+    expect(stats.buckets).toHaveLength(24);
+    expect(stats.selected).toBe(stats.buckets[0].date);
+    expect(stats.current.mentions).toBe(2);
+    expect(stats.previous.mentions).toBe(2);
+    expect(stats.leaders[0].count).toBe(1);
+    expect(stats.buckets[0].previous.mentions).toBe(1);
+  });
+  it("keeps overlapping features out of the activity filters", () => {
+    const both = {
+      ...monday,
+      hasSourceLink: true,
+      productAccountDid: "did:plc:product",
+      productAccountHandle: "app.example",
+    };
+    const stats = storeStats(
+      [old, both],
+      activity,
+      validateStatsSearch({ has: "spaces", metric: "favorites" }),
+      now,
+    );
+    expect(stats.current.favorites).toBe(3);
+    expect(stats.leaders[1]).toMatchObject({
+      handle: "app.example",
+      did: "did:plc:product",
     });
+    expect(
+      stats.extras.filter((row) => row.count === 1).map((row) => row.id),
+    ).toEqual(expect.arrayContaining(["spaces", "open-source"]));
+  });
+  it("keeps the chart's top apps stable when drilling into a day", () => {
+    const search = { metric: "favorites" } as const;
+    const stats = storeStats(catalog, activity, search, now);
+    const selected = storeStats(
+      catalog,
+      activity,
+      { ...search, date: "2026-01-05" },
+      now,
+    );
+    expect(selected.series).toEqual(stats.series);
+    expect(selected.leaders[0].name).toBe("Monday");
+    expect(stats.series[0]).toMatchObject({ name: "Sunday", total: 3 });
   });
   it("limits rankings to the selected day without changing the chart", () => {
     const stats = storeStats(
@@ -368,7 +415,7 @@ describe("store stats", () => {
     const stats = storeStats(
       Array.from({ length: 12 }, (_, i) => listing({ name: String(i) })),
       activity,
-      { date: "2020-01-06", page: 77 },
+      { metric: "listings", date: "2020-01-06", page: 77 },
       now,
     );
     expect(stats.selected).toBeUndefined();
@@ -387,14 +434,14 @@ describe("store stats", () => {
     );
     expect(stats.producers[0]).toMatchObject({ id: "app.bsky", count: 3 });
   });
-  it("keeps the whole store as the monthly denominator across filters and year boundaries", () => {
+  it("keeps the whole store as the monthly denominator across year boundaries", () => {
     const stats = storeStats(
       [
         ...catalog,
         listing({ name: "December", createdAt: "2025-12-31T23:59:59.999Z" }),
       ],
       activity,
-      { has: "spaces" },
+      {},
       now,
     );
     expect(stats.months.slice(-2)).toMatchObject([

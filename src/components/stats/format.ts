@@ -9,7 +9,10 @@ const format = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
   timeZone: "UTC",
 });
-export function date(value: string) {
-  return format.format(new Date(value));
+export function date(value: string, includeTime = false) {
+  return (
+    format.format(new Date(value)) +
+    (includeTime ? " " + value.slice(11, 16) : "")
+  );
 }
 export const number = new Intl.NumberFormat("en-US");

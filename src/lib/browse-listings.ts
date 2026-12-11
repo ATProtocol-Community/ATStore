@@ -17,6 +17,7 @@ export interface BrowseListing {
   reviewCount: number;
   favoriteCount: number;
   productAccountHandle: string | null;
+  productAccountDid?: string | null;
   createdAt: string;
   updatedAt: string;
   /** Position in the server's "popular" ordering (trending score). */

@@ -2920,6 +2920,7 @@ async function loadBrowseListings(context: {
       favoriteCount: table.favoriteCount,
       createdAt: table.createdAt,
       updatedAt: table.updatedAt,
+      productAccountDid: table.productAccountDid,
       oauthLexiconKeys: probe.oauthLexiconKeys,
       supportsSpaces: sqlProbeRequestsSpaces(probe),
     })
@@ -2948,6 +2949,7 @@ async function loadBrowseListings(context: {
       reviewCount: card.reviewCount,
       favoriteCount: row.favoriteCount,
       productAccountHandle: card.productAccountHandle,
+      productAccountDid: row.productAccountDid,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       popularRank: index,
@@ -3019,7 +3021,10 @@ async function loadActivity(context: {
   } = context.schema;
   const since = sql`now() - interval '105 weeks'`;
   const day = (column: AnyPgColumn) =>
-    sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD')`;
+    sql<string>`to_char(date_trunc(
+        case when ${column} >= now() - interval '49 hours' then 'hour' else 'day' end,
+        ${column} at time zone 'UTC'
+      ), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
   const inWindow = (column: AnyPgColumn) =>
     sql`${column} between ${since} and now()`;
   const byUrl = sql<boolean>`${m.matchType} = 'url'`;

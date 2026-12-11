@@ -1,22 +1,17 @@
 import type { BrowseListing } from "./browse-listings";
 
-import {
-  buildBrowseFacets,
-  getBrowseFilters,
-  listingHasExtra,
-} from "./browse-listings";
+import { buildBrowseFacets, getBrowseFilters } from "./browse-listings";
 import { shouldOmitUrlMentionsForBlueskyPlatformListing } from "./directory-categories";
 
 export const metrics = [
+  "mentions",
   "listings",
   "favorites",
   "reviews",
-  "mentions",
 ] as const;
 export type Metric = (typeof metrics)[number];
-export const periods = { "7d": 7, "30d": 30, "12w": 12, "52w": 52 };
+export const periods = { "24h": 24, "7d": 7, "30d": 30, "12w": 12, "52w": 52 };
 export type StatsSearch = {
-  has?: "spaces" | "open-source";
   range?: keyof typeof periods;
   metric?: Metric;
   date?: string;
@@ -27,15 +22,18 @@ export function validateStatsSearch(raw: Record<string, unknown>): StatsSearch {
   const metric = metrics.find((key) => raw.metric === key);
   const range = raw.range;
   return {
-    has:
-      raw.has === "spaces" || raw.has === "open-source" ? raw.has : undefined,
     range:
-      range === "7d" || range === "30d" || range === "12w" || range === "52w"
+      range === "24h" ||
+      range === "7d" ||
+      range === "30d" ||
+      range === "12w" ||
+      range === "52w"
         ? range
         : undefined,
     metric,
     date:
-      typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)
+      typeof raw.date === "string" &&
+      /^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):00Z)?$/.test(raw.date)
         ? raw.date
         : undefined,
     page:
@@ -86,34 +84,39 @@ function recentMonths(catalog: ReadonlyArray<BrowseListing>, now: Date) {
 }
 
 export function storeStats(
-  catalog: ReadonlyArray<BrowseListing>,
+  listings: ReadonlyArray<BrowseListing>,
   activity: Activity,
   search: StatsSearch,
   now = new Date(),
 ) {
   const range = search.range ?? "30d";
-  const metric = search.metric ?? "listings";
+  const metric = search.metric ?? "mentions";
   const size = periods[range];
   const weekly = range.endsWith("w");
-  const step = (weekly ? 7 : 1) * dayMs;
+  const hourly = range === "24h";
+  const step = hourly ? 3_600_000 : (weekly ? 7 : 1) * dayMs;
   const asOf = now.toISOString();
   const today = Date.parse(asOf.slice(0, 10));
-  const anchor = today - (weekly ? (now.getUTCDay() + 6) % 7 : 0) * dayMs;
+  const anchor = hourly
+    ? Math.floor(now.getTime() / step) * step
+    : today - (weekly ? (now.getUTCDay() + 6) % 7 : 0) * dayMs;
   const first = anchor - (size - 1) * step;
+  const label = (time: number) =>
+    hourly
+      ? new Date(time).toISOString().slice(0, 13) + ":00Z"
+      : new Date(time).toISOString().slice(0, 10);
   const buckets = Array.from({ length: size }, (_, i) => ({
-    date: new Date(first + i * step).toISOString().slice(0, 10),
-    priorDate: new Date(first + (i - size) * step).toISOString().slice(0, 10),
+    date: label(first + i * step),
+    priorDate: label(first + (i - size) * step),
     current: totals(),
     previous: totals(),
   }));
   const selected = buckets.find((bucket) => bucket.date === search.date);
-  const listings = catalog.filter(
-    (item) => !search.has || listingHasExtra(item, search.has),
-  );
+
   const byId = new Map(listings.map((item) => [item.id, item]));
   const rows = new Map<
     string,
-    { item: BrowseListing; count: number; trend: Array<number> }
+    { item: BrowseListing; count: number; total: number; trend: Array<number> }
   >();
   const current = totals();
   const previous = totals();
@@ -139,10 +142,16 @@ export function storeStats(
     if (key !== metric) return;
     let row = rows.get(item.id);
     if (!row) {
-      row = { item, count: 0, trend: Array.from({ length: size }, () => 0) };
+      row = {
+        item,
+        count: 0,
+        total: 0,
+        trend: Array.from({ length: size }, () => 0),
+      };
       rows.set(item.id, row);
     }
     row.trend[index] += count;
+    row.total += count;
     if (!selected || selected === bucket) row.count += count;
   }
 
@@ -159,6 +168,24 @@ export function storeStats(
       record(key, item, event.day, event.count);
     }
   }
+  const series =
+    metric === "listings"
+      ? []
+      : [...rows.values()]
+          .toSorted(
+            (a, b) =>
+              b.total - a.total ||
+              b.item.createdAt.localeCompare(a.item.createdAt) ||
+              a.item.id.localeCompare(b.item.id),
+          )
+          .slice(0, 5)
+          .map(({ item, total, trend }) => ({
+            name: item.name,
+            slug: item.slug,
+            iconUrl: item.iconUrl,
+            total,
+            trend,
+          }));
   const ranked = [...rows.values()]
     .filter((row) => row.count > 0)
     .toSorted(
@@ -178,7 +205,8 @@ export function storeStats(
       iconUrl: item.iconUrl,
       tagline: item.tagline,
       createdAt: item.createdAt,
-      spaces: item.supportsSpaces,
+      handle: item.productAccountHandle,
+      did: item.productAccountDid ?? null,
       count,
       trend,
       favorites: item.favoriteCount,
@@ -190,15 +218,17 @@ export function storeStats(
   );
   return {
     asOf,
-    months: recentMonths(catalog, now),
+    months: recentMonths(listings, now),
     metric,
     range,
+    hourly,
     weekly,
     buckets,
     current,
     previous,
     selected: selected?.date,
     leaders,
+    series,
     page,
     pages,
     matched: ranked.length,

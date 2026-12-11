@@ -1,15 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
+import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import {
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  UsersRound,
-} from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import type { StatsData, StatsSearch } from "../lib/store-stats";
 
+import { PersonAvatar } from "../components/shelf/account/PersonAvatar";
 import { ListingIcon } from "../components/shelf/ListingIcon";
 import { MoreLink } from "../components/shelf/Section";
 import { Activity, Sparkline } from "../components/stats/Activity";
@@ -22,6 +19,7 @@ import { orange } from "../design-system/theme/colors/orange.stylex";
 import { breakpoints } from "../design-system/theme/media-queries.stylex";
 import { fontFamily } from "../design-system/theme/typography.stylex";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
+import { fetchBlueskyPublicProfilesBatch } from "../lib/bluesky-public-profile";
 import { buildRouteOgMeta } from "../lib/og-meta";
 import { validateStatsSearch } from "../lib/store-stats";
 
@@ -33,7 +31,7 @@ export const Route = createFileRoute("/_header-layout/stats")({
     buildRouteOgMeta({
       title: "Store stats | at-store",
       description:
-        "Explore new apps, favorites, reviews and Bluesky mentions over time, including listings that request Spaces access.",
+        "Explore new apps, favorites, reviews and Bluesky mentions over time across the store.",
     }),
   component: Stats,
 });
@@ -89,14 +87,10 @@ const styles = stylex.create({
     letterSpacing: "-0.025em",
   },
   tabs: {
-    padding: 3,
-    borderRadius: 24,
-    backgroundColor: uiColor.component1,
     columnGap: 2,
     display: "flex",
   },
   tab: {
-    borderRadius: 22,
     paddingInline: { default: 11, [breakpoints.sm]: 16 },
     textDecoration: "none",
     alignItems: "center",
@@ -108,20 +102,21 @@ const styles = stylex.create({
     minHeight: 44,
   },
   active: {
-    backgroundColor: uiColor.text2,
-    color: { default: uiColor.bg, ":hover": uiColor.bg },
+    boxShadow: "inset 0 -2px currentColor",
+    color: uiColor.text2,
   },
   intro: {
-    marginBlock: 20,
     color: uiColor.text1,
     columnGap: 20,
     display: "flex",
     flexWrap: "wrap",
     fontSize: 15,
     rowGap: 8,
+    marginBottom: 22,
+    marginTop: 12,
   },
-  section: { marginTop: 40 },
-  header: { marginBottom: 16 },
+  section: { marginTop: 32 },
+
   quiet: {
     marginBlock: 6,
     color: uiColor.text1,
@@ -160,9 +155,11 @@ const styles = stylex.create({
     columnGap: 12,
     display: "grid",
     gridTemplateColumns: {
-      default: "22px 36px minmax(0,1fr) auto",
-      [breakpoints.md]: "32px 36px minmax(0,1fr) 120px 90px 90px 90px",
+      default: "18px 40px minmax(0,1fr) auto",
+      [breakpoints.md]:
+        "25px 40px minmax(0,1.35fr) minmax(0,1fr) 112px 72px 78px",
     },
+    rowGap: 6,
     borderBottomColor: uiColor.border1,
     borderBottomStyle: "solid",
     borderBottomWidth: 1,
@@ -180,7 +177,35 @@ const styles = stylex.create({
     display: { default: "none", [breakpoints.md]: "flex" },
     justifyContent: "flex-end",
   },
-  space: { color: blue.text1, verticalAlign: "middle", marginLeft: 6 },
+  identity: {
+    textDecoration: "none",
+    alignItems: "center",
+    color: { default: uiColor.text2, ":hover": blue.text1 },
+    columnGap: 12,
+    display: "flex",
+    minWidth: 0,
+  },
+  profile: {
+    textDecoration: "none",
+    alignItems: "center",
+    color: { default: uiColor.text1, ":hover": blue.text1 },
+    columnGap: 6,
+    display: "flex",
+    fontSize: 13,
+    gridColumnEnd: { default: "5", [breakpoints.md]: "auto" },
+    gridColumnStart: { default: "3", [breakpoints.md]: "auto" },
+    justifyContent: { default: "flex-start", [breakpoints.md]: "flex-end" },
+    minWidth: 0,
+  },
+  amount: {
+    paddingBlock: 12,
+    textDecoration: "none",
+    color: { default: uiColor.text2, ":hover": blue.text1 },
+    fontWeight: 600,
+    gridColumnStart: { default: "4", [breakpoints.md]: "auto" },
+    gridRowStart: { default: "1", [breakpoints.md]: "auto" },
+  },
+
   pager: { alignItems: "center", columnGap: 12, display: "inline-flex" },
   action: {
     borderRadius: 24,
@@ -231,6 +256,18 @@ const styles = stylex.create({
 
 function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
   const { metric, selected, page, pages, weekly } = data;
+  const dids = data.leaders
+    .flatMap((row) => (row.did ? [row.did] : []))
+    .toSorted();
+  const { data: profiles } = useQuery({
+    queryKey: ["stats", "profiles", dids],
+    queryFn: () => fetchBlueskyPublicProfilesBatch(dids),
+    enabled: dids.length > 0,
+    staleTime: 300_000,
+  });
+  const periodCount =
+    data.buckets.find((b) => b.date === selected)?.current[metric] ??
+    data.current[metric];
   const newest = metric === "listings";
   const title = {
     listings: "New arrivals",
@@ -249,13 +286,12 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
             resetScroll={false}
             {...stylex.props(styles.link)}
           >
-            Clear {weekly ? "week" : "day"}
+            Clear {data.hourly ? "hour" : weekly ? "week" : "day"}
           </Link>
         ) : (
           <MoreLink
             to="/apps"
             search={{
-              has: search.has,
               sort: newest
                 ? "newest"
                 : metric === "mentions"
@@ -268,19 +304,26 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
         )}
       </div>
       <p aria-live="polite" {...stylex.props(styles.quiet)}>
-        {number.format(data.matched)}{" "}
-        {data.matched === 1 ? "listing" : "listings"} ·{" "}
+        {data.matched === 0
+          ? "No activity for this period"
+          : number.format(data.matched) +
+            (data.matched === 1 ? " listing" : " listings")}{" "}
+        ·{" "}
         {selected
-          ? (weekly ? "Week of " : "") + date(selected)
+          ? (weekly ? "Week of " : "") + date(selected, data.hourly)
           : date(data.buckets[0].date) + " – " + date(data.asOf)}
       </p>
       {data.matched > 0 && (
         <div {...stylex.props(styles.line, styles.labels)}>
           <span>#</span>
-          <span {...stylex.props(styles.product)}>Listing</span>
-          <span {...stylex.props(styles.extra)}>{newest ? "" : "Trend"}</span>
-          <span {...stylex.props(styles.extra)}>All favorites</span>
-          <span {...stylex.props(styles.extra)}>All reviews</span>
+          <span {...stylex.props(styles.product)}>App</span>
+          <span {...stylex.props(styles.extra)}>Account</span>
+          <span {...stylex.props(styles.extra)}>
+            {newest ? "Reviews" : "Trend"}
+          </span>
+          <span {...stylex.props(styles.extra)}>
+            {newest ? "Favorites" : "Share"}
+          </span>
           <span {...stylex.props(styles.right)}>
             {newest
               ? "Added"
@@ -290,50 +333,85 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
           </span>
         </div>
       )}
-      {data.leaders.map((item) => (
-        <Link
-          key={item.rank}
-          to={
-            metric === "mentions"
-              ? "/products/$productId/mentions"
-              : metric === "reviews"
-                ? "/products/$productId/reviews"
-                : "/products/$productId"
-          }
-          params={{ productId: item.slug }}
-          {...stylex.props(styles.line)}
-        >
-          <span {...stylex.props(styles.mono)}>{item.rank}</span>
-          <ListingIcon name={item.name} src={item.iconUrl} size={36} />
-          <span {...stylex.props(styles.truncate)}>
-            <strong>{item.name}</strong>
-            {item.spaces && (
-              <UsersRound
-                size={15}
-                aria-label="Requests Spaces access"
-                {...stylex.props(styles.space)}
+      {data.leaders.map((item) => {
+        const profile = item.did ? profiles?.get(item.did) : null;
+        const handle = profile?.handle ?? item.handle;
+        const avatar = profile?.avatarUrl;
+        const share = item.count / Math.max(1, periodCount);
+        return (
+          <div key={item.slug} {...stylex.props(styles.line)}>
+            <span {...stylex.props(styles.mono)}>{item.rank}</span>
+            <Link
+              to="/products/$productId"
+              params={{ productId: item.slug }}
+              {...stylex.props(styles.product, styles.identity)}
+            >
+              <ListingIcon
+                name={item.name}
+                src={item.iconUrl || avatar}
+                size={40}
               />
+              <span {...stylex.props(styles.truncate)}>
+                <strong>{item.name}</strong>
+                <span {...stylex.props(styles.sub, styles.truncate)}>
+                  {item.tagline}
+                </span>
+              </span>
+            </Link>
+            {handle ? (
+              <Link
+                to="/profile/$actor"
+                params={{ actor: handle }}
+                {...stylex.props(styles.profile)}
+              >
+                {avatar && (
+                  <PersonAvatar
+                    key={avatar}
+                    name={handle}
+                    src={avatar}
+                    size={22}
+                  />
+                )}
+                <span {...stylex.props(styles.truncate)}>@{handle}</span>
+              </Link>
+            ) : (
+              <span {...stylex.props(styles.extra)}>—</span>
             )}
-            <span {...stylex.props(styles.truncate, styles.sub)}>
-              {item.tagline}
+            <span {...stylex.props(styles.extra, styles.mono)}>
+              {newest ? (
+                number.format(item.reviews)
+              ) : (
+                <Sparkline width="96%" values={item.trend} />
+              )}
             </span>
-          </span>
-          <span {...stylex.props(styles.extra)}>
-            {!newest && (
-              <Sparkline width="92%" values={item.trend} metric={metric} />
-            )}
-          </span>
-          <span {...stylex.props(styles.extra, styles.mono)}>
-            {number.format(item.favorites)}
-          </span>
-          <span {...stylex.props(styles.extra, styles.mono)}>
-            {number.format(item.reviews)}
-          </span>
-          <strong {...stylex.props(styles.right, styles.mono)}>
-            {newest ? date(item.createdAt) : number.format(item.count)}
-          </strong>
-        </Link>
-      ))}
+            <span {...stylex.props(styles.extra, styles.mono)}>
+              {newest
+                ? number.format(item.favorites)
+                : (share * 100).toFixed(1) + "%"}
+            </span>
+            <Link
+              to={
+                metric === "mentions"
+                  ? "/products/$productId/mentions"
+                  : metric === "reviews"
+                    ? "/products/$productId/reviews"
+                    : "/products/$productId"
+              }
+              params={{ productId: item.slug }}
+              aria-label={
+                item.name +
+                " · " +
+                (newest
+                  ? date(item.createdAt)
+                  : item.count + " " + names[metric])
+              }
+              {...stylex.props(styles.right, styles.mono, styles.amount)}
+            >
+              {newest ? date(item.createdAt) : number.format(item.count)}
+            </Link>
+          </div>
+        );
+      })}
       {pages > 1 && (
         <nav
           aria-label="Rankings"
@@ -373,14 +451,12 @@ function Breakdown({
   description,
   kind,
   rows,
-  has,
   total,
 }: {
   title: string;
   description: string;
   kind: "tags" | "data" | "has" | "rating";
   rows: Array<{ label: string; id: string; count: number }>;
-  has: StatsSearch["has"];
   total: number;
 }) {
   const max = Math.max(1, ...rows.map((row) => row.count));
@@ -425,10 +501,7 @@ function Breakdown({
             key={row.id}
             to="/apps"
             search={{
-              has:
-                kind === "has"
-                  ? [...new Set([has, row.id].filter(Boolean))].join(",")
-                  : has,
+              has: kind === "has" ? row.id : undefined,
               tag: kind === "tags" ? row.id : undefined,
               data: kind === "data" ? row.id : undefined,
             }}
@@ -548,26 +621,26 @@ function Cohorts({ months }: { months: StatsData["months"] }) {
 function Stats() {
   const data = Route.useLoaderData();
   const search = Route.useSearch();
-  const { has } = search;
+
   const rated = data.ratings.reduce((sum, row) => sum + row.count, 0);
   return (
     <div {...stylex.props(styles.page)}>
       <div {...stylex.props(styles.split)}>
         <h1 {...stylex.props(styles.title)}>Store stats</h1>
-        <nav aria-label="Catalog filter" {...stylex.props(styles.tabs)}>
-          {([undefined, "spaces", "open-source"] as const).map((scope) => (
+        <nav aria-label="Time range" {...stylex.props(styles.tabs)}>
+          {(["24h", "7d", "30d", "12w", "52w"] as const).map((range) => (
             <Link
-              key={scope ?? "all"}
+              key={range}
               to="/stats"
-              search={{ ...search, has: scope, page: undefined }}
-              aria-current={scope === has ? "true" : undefined}
-              {...stylex.props(styles.tab, scope === has && styles.active)}
+              search={{ ...search, range, date: undefined, page: undefined }}
+              resetScroll={false}
+              aria-current={range === data.range ? "true" : undefined}
+              {...stylex.props(
+                styles.tab,
+                data.range === range && styles.active,
+              )}
             >
-              {scope === "spaces"
-                ? "Spaces"
-                : scope === "open-source"
-                  ? "Open source"
-                  : "All listings"}
+              {range}
             </Link>
           ))}
         </nav>
@@ -591,41 +664,17 @@ function Stats() {
           As of {date(data.asOf)}, {data.asOf.slice(11, 16)} UTC
         </span>
       </div>
-      <div {...stylex.props(styles.split, styles.header, styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>Activity</h2>
-        <nav aria-label="Time range" {...stylex.props(styles.tabs)}>
-          {(["7d", "30d", "12w", "52w"] as const).map((range) => (
-            <Link
-              key={range}
-              to="/stats"
-              search={{ ...search, range, date: undefined, page: undefined }}
-              resetScroll={false}
-              aria-current={range === data.range ? "true" : undefined}
-              {...stylex.props(
-                styles.tab,
-                data.range === range && styles.active,
-              )}
-            >
-              {range}
-            </Link>
-          ))}
-        </nav>
-      </div>
-      <Activity key={data.range} data={data} search={search} />
+      <Activity key={data.metric + data.range} data={data} search={search} />
       <p {...stylex.props(styles.quiet)}>
-        The current {data.weekly ? "week" : "day"} is still in progress.
-        Comparisons use the preceding{" "}
-        {data.range.endsWith("w")
-          ? data.range.slice(0, -1) + " weeks"
-          : data.range.slice(0, -1) + " days"}
-        .
+        The current {data.hourly ? "hour" : data.weekly ? "week" : "day"} is
+        still in progress.
       </p>
       <Leaders data={data} search={search} />
       <Cohorts months={data.months} />
       <section {...stylex.props(styles.section, styles.divider)}>
         <h2 {...stylex.props(styles.heading)}>Inside the catalog</h2>
         <p {...stylex.props(styles.quiet)}>
-          {number.format(data.total)} matching listings across all dates.
+          {number.format(data.total)} listings across all dates.
         </p>
         <div {...stylex.props(styles.grid)}>
           <Breakdown
@@ -633,7 +682,6 @@ function Stats() {
             description="Listings with each feature. An app can have several."
             rows={data.extras}
             kind="has"
-            has={has}
             total={data.total}
           />
           <Breakdown
@@ -648,7 +696,6 @@ function Stats() {
               count: r.count,
             }))}
             kind="rating"
-            has={has}
             total={data.total}
           />
           <Breakdown
@@ -656,7 +703,6 @@ function Stats() {
             description="Listings per tag"
             rows={data.tags}
             kind="tags"
-            has={has}
             total={data.total}
           />
           <Breakdown
@@ -664,7 +710,6 @@ function Stats() {
             description="Listings requesting records from each namespace"
             rows={data.producers}
             kind="data"
-            has={has}
             total={data.total}
           />
         </div>
@@ -674,8 +719,8 @@ function Stats() {
         <p>
           Stats cover verified listings in Browse apps. New listings use their
           store creation date. Spaces uses current OAuth permissions, and open
-          source uses the current source link. These filters also apply to past
-          activity.
+          source uses the current source link. Both are current attributes of a
+          listing.
         </p>
         <p>
           Favorites and reviews use the creation dates of records still in the
