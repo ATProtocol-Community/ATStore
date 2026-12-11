@@ -1,143 +1,138 @@
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+} from "lucide-react";
 import { useState } from "react";
 
-import type { StatsData, StatsSearch } from "../../lib/store-stats";
+import type { Metric, StatsData, StatsSearch } from "../../lib/store-stats";
 
+import { animationDuration } from "../../design-system/theme/animations.stylex";
 import { uiColor } from "../../design-system/theme/color.stylex";
-import { amber } from "../../design-system/theme/colors/amber.stylex";
-import { blue } from "../../design-system/theme/colors/blue.stylex";
-import { iris } from "../../design-system/theme/colors/iris.stylex";
-import { jade } from "../../design-system/theme/colors/jade.stylex";
-import { tomato } from "../../design-system/theme/colors/tomato.stylex";
 import { breakpoints } from "../../design-system/theme/media-queries.stylex";
-import { fontFamily } from "../../design-system/theme/typography.stylex";
+import { shadow } from "../../design-system/theme/shadow.stylex";
+import {
+  fontFamily,
+  fontWeight,
+} from "../../design-system/theme/typography.stylex";
 import { metrics } from "../../lib/store-stats";
 import { ListingIcon } from "../shelf/ListingIcon";
+import { chartColor } from "./chart.stylex";
 import { date, names, number } from "./format";
+
 const styles = stylex.create({
-  stepper: { alignItems: "center", columnGap: 6, display: "flex" },
-  stepLink: {
-    borderRadius: 24,
-    alignItems: "center",
-    backgroundColor: uiColor.component1,
-    color: uiColor.text2,
-    display: "inline-flex",
-    justifyContent: "center",
-    minHeight: 44,
-    minWidth: 44,
-  },
-  ocean: { color: blue.solid2 },
-  aqua: { color: jade.solid1 },
-  gold: { color: amber.solid1 },
-  coral: { color: tomato.solid1 },
-  purple: { color: iris.solid1 },
-  other: { color: uiColor.border3 },
-  shape: { stroke: uiColor.bg },
-  tabs: {
-    alignItems: "center",
-    columnGap: { default: 4, [breakpoints.md]: 32 },
-    display: "flex",
-    justifyContent: {
-      default: "space-between",
-      [breakpoints.md]: "flex-start",
+  // Metric tiles: one per measure, the selected one raised like a card.
+  tiles: {
+    gap: { default: 8, [breakpoints.md]: 12 },
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2,minmax(0,1fr))",
+      [breakpoints.md]: "repeat(4,minmax(0,1fr))",
     },
-    borderBottomColor: uiColor.border2,
-    borderBottomStyle: "solid",
-    borderBottomWidth: 1,
+    marginBottom: { default: 12, [breakpoints.md]: 16 },
   },
-  tab: {
-    paddingBlock: 14,
+  tile: {
+    padding: { default: 14, [breakpoints.md]: 18 },
+    borderColor: { default: "transparent", ":hover": uiColor.border1 },
+    borderRadius: 16,
+    borderStyle: "solid",
+    borderWidth: 1,
     textDecoration: "none",
-    color: { default: uiColor.text1, ":hover": uiColor.text2 },
-    fontSize: { default: 13, [breakpoints.sm]: 15 },
-    fontWeight: 600,
+    backgroundColor: { default: "transparent", ":hover": uiColor.component1 },
+    color: uiColor.text2,
+    display: "flex",
+    flexDirection: "column",
+    rowGap: 6,
+    transitionDuration: animationDuration.default,
+    transitionProperty: "background-color, border-color, box-shadow",
   },
-  tabValue: {
-    display: { default: "none", [breakpoints.sm]: "inline" },
-    fontFamily: fontFamily.mono,
+  tileActive: {
+    borderColor: { default: uiColor.border1, ":hover": uiColor.border1 },
+    backgroundColor: { default: uiColor.bg, ":hover": uiColor.bg },
+    boxShadow: shadow.sm,
+  },
+  tileLabel: {
+    color: uiColor.text1,
     fontSize: 13,
-    fontWeight: 400,
-    marginLeft: 5,
+    fontWeight: fontWeight.semibold,
   },
-  selected: { boxShadow: "inset 0 -2px currentColor", color: uiColor.text2 },
-  mast: { marginBlock: 24 },
-  hero: {
-    margin: 0,
+  tileValue: {
+    fontFamily: fontFamily.title,
+    fontSize: { default: 28, [breakpoints.md]: 36 },
+    fontWeight: fontWeight.bold,
+    letterSpacing: "-0.03em",
+    lineHeight: 1,
+  },
+  tileDelta: {
+    alignItems: "center",
+    color: uiColor.text1,
+    columnGap: 4,
+    display: "flex",
+    flexWrap: "wrap",
+    fontSize: 12,
+    rowGap: 2,
+  },
+  up: { color: uiColor.text2, fontWeight: fontWeight.semibold },
+
+  card: {
+    padding: { default: 16, [breakpoints.md]: 28 },
+    borderColor: uiColor.border1,
+    borderRadius: 20,
+    borderStyle: "solid",
+    borderWidth: 1,
+    backgroundColor: uiColor.bg,
+    minWidth: 0,
+  },
+  head: {
     alignItems: "baseline",
     columnGap: 12,
     display: "flex",
     flexWrap: "wrap",
-    fontFamily: fontFamily.title,
-    fontSize: { default: 21, [breakpoints.md]: 28 },
-    letterSpacing: "-0.03em",
-    lineHeight: 1.1,
-    marginBottom: 10,
-  },
-  total: {
-    fontSize: { default: 46, [breakpoints.md]: 68 },
-    letterSpacing: "-0.05em",
-    lineHeight: 1,
-  },
-  split: {
-    alignItems: "center",
-    columnGap: 8,
-    display: "flex",
-    flexWrap: "wrap",
     justifyContent: "space-between",
     rowGap: 6,
+    marginBottom: 6,
   },
-  small: { color: uiColor.text1, fontFamily: fontFamily.mono, fontSize: 12 },
+  title: {
+    margin: 0,
+    color: uiColor.text2,
+    fontFamily: fontFamily.title,
+    fontSize: { default: 19, [breakpoints.md]: 22 },
+    fontWeight: fontWeight.bold,
+    letterSpacing: "-0.017em",
+  },
+  subtle: { color: uiColor.text1, fontSize: 13, lineHeight: 1.5 },
+  tool: {
+    textDecoration: "none",
+    alignItems: "center",
+    color: { default: uiColor.text1, ":hover": uiColor.text2 },
+    columnGap: 6,
+    display: "inline-flex",
+    fontSize: 13,
+    minHeight: 36,
+  },
   chart: {
-    columnGap: 40,
+    columnGap: 36,
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0,1fr)",
       [breakpoints.md]: "minmax(0,1fr) 240px",
     },
-    rowGap: 14,
+    rowGap: 12,
   },
   single: { gridTemplateColumns: "minmax(0,1fr)" },
-  key: { minWidth: 0 },
-  app: {
-    padding: 0,
-    borderWidth: 0,
-    alignItems: "center",
-    backgroundColor: { default: "transparent", ":hover": uiColor.component1 },
-    color: uiColor.text2,
-    columnGap: 10,
-    cursor: "pointer",
-    display: "grid",
-    fontSize: 14,
-    fontWeight: 600,
-    gridTemplateColumns: "8px 24px minmax(0,1fr) auto",
-    textAlign: "left",
-    minHeight: 44,
-    width: "100%",
-  },
-  appName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  faint: { opacity: 0.55 },
-  swatch: {
-    borderRadius: 2,
-    backgroundColor: "currentColor",
-    height: 18,
-    width: 5,
-  },
-  value: { fontFamily: fontFamily.mono, fontSize: 13, fontWeight: 500 },
-  readout: { minHeight: 46 },
+
   plot: {
     position: "relative",
-    height: { default: 166, [breakpoints.md]: 244 },
-    marginBottom: 10,
-    marginLeft: 38,
-    marginTop: 22,
+    height: { default: 180, [breakpoints.md]: 260 },
+    marginBottom: 8,
+    marginLeft: 36,
+    marginTop: 20,
   },
-  line: (bottom: string) => ({
+  grid: (bottom: string) => ({
     backgroundColor: uiColor.border1,
     position: "absolute",
     bottom,
@@ -145,49 +140,220 @@ const styles = stylex.create({
     left: 0,
     right: 0,
   }),
-  tick: { position: "absolute", right: "calc(100% + 8px)", top: -8 },
+  baseline: { backgroundColor: uiColor.border2 },
+  tick: {
+    color: uiColor.text1,
+    fontFamily: fontFamily.mono,
+    fontSize: 11,
+    fontVariantNumeric: "tabular-nums",
+    position: "absolute",
+    right: "calc(100% + 8px)",
+    top: -7,
+  },
+  band: (left: string, width: string) => ({
+    borderRadius: 4,
+    backgroundColor: uiColor.component1,
+    position: "absolute",
+    bottom: 0,
+    left,
+    top: 0,
+    width,
+  }),
+  drawing: { inset: 0, pointerEvents: "none", position: "absolute" },
+  empty: {
+    inset: 0,
+    placeItems: "center",
+    color: uiColor.text1,
+    display: "grid",
+    fontSize: 14,
+    pointerEvents: "none",
+    position: "absolute",
+  },
+  surface: { stroke: uiColor.bg },
+  s1: { color: chartColor.series1 },
+  s2: { color: chartColor.series2 },
+  s3: { color: chartColor.series3 },
+  s4: { color: chartColor.series4 },
+  s5: { color: chartColor.series5 },
+  other: { color: chartColor.other },
+  previous: { color: uiColor.solid1 },
+  ink: { color: uiColor.text2 },
+  crosshair: (left: string) => ({
+    backgroundColor: uiColor.text2,
+    opacity: 0.5,
+    pointerEvents: "none",
+    position: "absolute",
+    bottom: 0,
+    left,
+    top: 0,
+    width: 1,
+  }),
+  dot: (left: string, bottom: string) => ({
+    borderColor: uiColor.bg,
+    borderRadius: "50%",
+    borderStyle: "solid",
+    borderWidth: 2,
+    boxSizing: "content-box",
+    pointerEvents: "none",
+    position: "absolute",
+    transform: "translate(-50%, 50%)",
+    bottom,
+    height: 8,
+    left,
+    width: 8,
+  }),
+  dotFill: { backgroundColor: "currentColor" },
+  dotHollow: {
+    backgroundColor: uiColor.bg,
+    boxShadow: "inset 0 0 0 2px currentColor",
+  },
+  tooltip: {
+    borderColor: uiColor.border1,
+    borderRadius: 12,
+    borderStyle: "solid",
+    borderWidth: 1,
+    paddingBlock: "10px",
+    paddingInline: "12px",
+    backgroundColor: uiColor.bg,
+    boxShadow: shadow.md,
+    color: uiColor.text2,
+    fontSize: 12,
+    pointerEvents: "none",
+    position: "absolute",
+    whiteSpace: "nowrap",
+    zIndex: 1,
+    top: 8,
+  },
+  tipLeft: (left: string) => ({ left: `calc(${left} + 14px)` }),
+  tipRight: (right: string) => ({ right: `calc(${right} + 14px)` }),
+  tipDate: { color: uiColor.text1, marginBottom: 6 },
+  tipRow: {
+    alignItems: "center",
+    columnGap: 8,
+    display: "flex",
+    lineHeight: 1.7,
+  },
+  tipValue: {
+    fontFamily: fontFamily.mono,
+    fontSize: 13,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: fontWeight.semibold,
+  },
+  key: {
+    borderRadius: 2,
+    backgroundColor: "currentColor",
+    flexShrink: 0,
+    height: 2,
+    width: 12,
+  },
+  keyDashed: {
+    backgroundColor: "transparent",
+    borderTopColor: "currentColor",
+    borderTopStyle: "dashed",
+    borderTopWidth: 2,
+    height: 0,
+  },
+
   overlay: { inset: 0, display: "flex", position: "absolute" },
   mark: {
+    borderRadius: 4,
     flexBasis: "0%",
     flexGrow: "1",
     flexShrink: "1",
     outlineOffset: -2,
   },
-  wide: { display: { default: "none", [breakpoints.sm]: "inline" } },
-  drawing: { inset: 0, pointerEvents: "none", position: "absolute" },
-
   axis: {
-    display: "flex",
-    justifyContent: "space-between",
-    marginBottom: 18,
-    marginLeft: 38,
-  },
-  tool: {
-    textDecoration: { default: "none", ":hover": "underline" },
-    alignItems: "center",
     color: uiColor.text1,
-    columnGap: 6,
-    display: "inline-flex",
-    fontSize: 13,
-    minHeight: 36,
+    display: "flex",
+    fontFamily: fontFamily.mono,
+    fontSize: 11,
+    justifyContent: "space-between",
+    marginLeft: 36,
   },
-  foot: { color: uiColor.text1, fontSize: 13, lineHeight: 1.6 },
+  wide: { display: { default: "none", [breakpoints.sm]: "inline" } },
 
-  legend: {
-    display: "inline-block",
-    verticalAlign: "middle",
-    borderTopColor: uiColor.text1,
-    borderTopStyle: "dashed",
-    borderTopWidth: 2,
-    marginRight: 6,
-    width: 18,
+  legend: { minWidth: 0 },
+  legendHead: {
+    alignItems: "baseline",
+    color: uiColor.text1,
+    display: "flex",
+    fontSize: 12,
+    justifyContent: "space-between",
+    marginBottom: 4,
   },
-
-  focus: {
+  app: {
+    borderRadius: 10,
+    borderWidth: 0,
+    marginInline: -8,
+    paddingInline: 8,
+    alignItems: "center",
+    backgroundColor: { default: "transparent", ":hover": uiColor.component1 },
     color: uiColor.text2,
+    columnGap: 10,
+    cursor: "pointer",
+    display: "grid",
+    fontSize: 14,
+    fontWeight: fontWeight.medium,
+    gridTemplateColumns: "10px 24px minmax(0,1fr) auto",
+    textAlign: "left",
+    transitionDuration: animationDuration.default,
+    transitionProperty: "background-color, opacity",
+    minHeight: 44,
+    width: "calc(100% + 16px)",
+  },
+  appPinned: { backgroundColor: uiColor.component1 },
+  faint: { opacity: 0.45 },
+  swatch: {
+    borderRadius: 3,
+    backgroundColor: "currentColor",
+    height: 10,
+    width: 10,
+  },
+  appName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  value: {
     fontFamily: fontFamily.mono,
     fontSize: 13,
     fontVariantNumeric: "tabular-nums",
+  },
+
+  foot: {
+    alignItems: "center",
+    columnGap: 12,
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 8,
+    borderTopColor: uiColor.border1,
+    borderTopStyle: "solid",
+    borderTopWidth: 1,
+    marginTop: 16,
+    minHeight: 44,
+    paddingTop: 12,
+  },
+  footKey: {
+    alignItems: "center",
+    color: uiColor.text1,
+    columnGap: 8,
+    display: "inline-flex",
+    fontSize: 12,
+  },
+  stepper: { alignItems: "center", columnGap: 6, display: "flex" },
+  stepLink: {
+    borderRadius: 999,
+    alignItems: "center",
+    backgroundColor: {
+      default: uiColor.component1,
+      ":hover": uiColor.component2,
+    },
+    color: uiColor.text2,
+    display: "inline-flex",
+    justifyContent: "center",
+    height: 40,
+    width: 40,
   },
 });
 
@@ -209,13 +375,15 @@ export function Sparkline({
       viewBox="0 0 78 28"
       preserveAspectRatio="none"
       aria-hidden
+      {...stylex.props(styles.s1)}
     >
       <polygon points={`0,27 ${line} 78,27`} fill="currentColor" opacity=".1" />
       <polyline
         points={line}
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
       />
     </svg>
@@ -243,6 +411,73 @@ function csv(data: StatsData) {
   );
 }
 
+function Delta({ current, previous }: { current: number; previous: number }) {
+  if (current === previous) return <span>No change</span>;
+  if (previous === 0) return <span {...stylex.props(styles.up)}>New</span>;
+  const change = (current - previous) / previous;
+  const Icon = change > 0 ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span
+      {...stylex.props(styles.tileDelta, change > 0 && styles.up)}
+      aria-label={
+        (change > 0 ? "Up " : "Down ") +
+        Math.abs(Math.round(change * 100)) +
+        "% from the previous period"
+      }
+    >
+      <Icon size={13} aria-hidden />
+      {Math.abs(Math.round(change * 100))}%
+    </span>
+  );
+}
+
+function MetricTiles({
+  data,
+  search,
+}: {
+  data: StatsData;
+  search: StatsSearch;
+}) {
+  return (
+    <nav aria-label="Activity metric" {...stylex.props(styles.tiles)}>
+      {metrics.map((key) => (
+        <Link
+          key={key}
+          to="/stats"
+          search={{ ...search, metric: key, page: undefined }}
+          resetScroll={false}
+          aria-current={data.metric === key ? "page" : undefined}
+          {...stylex.props(
+            styles.tile,
+            data.metric === key && styles.tileActive,
+          )}
+        >
+          <span {...stylex.props(styles.tileLabel)}>{label(key)}</span>
+          <span {...stylex.props(styles.tileValue)}>
+            {number.format(data.current[key])}
+          </span>
+          <span {...stylex.props(styles.tileDelta)}>
+            <Delta current={data.current[key]} previous={data.previous[key]} />
+            {key !== "listings" && data.reach[key] > 0 && (
+              <span>
+                {"· " +
+                  number.format(data.reach[key]) +
+                  (data.reach[key] === 1 ? " app" : " apps")}
+              </span>
+            )}
+          </span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function label(key: Metric) {
+  return key === "mentions" ? "Mentions" : names[key];
+}
+
+const seriesColors = [styles.s1, styles.s2, styles.s3, styles.s4, styles.s5];
+
 export function Activity({
   data,
   search,
@@ -252,6 +487,7 @@ export function Activity({
 }) {
   const { buckets, metric } = data;
   const [hover, setHover] = useState<number | null>(null);
+  const [pinned, setPinned] = useState<number | null>(null);
   const selected = buckets.findIndex((b) => b.date === data.selected);
   const index = hover ?? selected;
   const active = buckets[index];
@@ -263,286 +499,364 @@ export function Activity({
   const ceiling = Math.ceil(max / (4 * stride)) * 4 * stride;
   const step = 1000 / buckets.length;
   const y = (v: number) => 200 - (200 * v) / ceiling;
+  const pct = (v: number) => (100 * v) / ceiling + "%";
+  const x = (i: number) => ((i + 0.5) * 100) / buckets.length + "%";
   const start = buckets[0];
   const tickLabel = (value: string) =>
     data.hourly ? value.slice(11, 16) : date(value);
   const unit = data.weekly ? "Week of " : "";
+  const interval = data.hourly ? "hour" : data.weekly ? "week" : "day";
   const priorLabel = (value: string) =>
     date(value, data.hourly) +
     (value.slice(0, 4) === data.asOf.slice(0, 4)
       ? ""
       : ", " + value.slice(0, 4));
   const hint = (b: StatsData["buckets"][number]) =>
-    `${unit}${date(b.date, data.hourly)} · ${b.current[metric]} ${names[metric].toLowerCase()} · ${b.previous[metric]} previously`;
-  const [pinned, setPinned] = useState<number | null>(null);
-  const colors = [
-    styles.ocean,
-    styles.aqua,
-    styles.gold,
-    styles.coral,
-    styles.purple,
-  ];
+    `${unit}${date(b.date, data.hourly)} · ${b.current[metric]} ${caption} · ${b.previous[metric]} previously`;
+
   const totals = buckets.map((b) => b.current[metric]);
-  const all = totals.map(
+  const rest = totals.map(
     (total, i) =>
       total - data.series.reduce((sum, app) => sum + app.trend[i], 0),
   );
-  const layers = data.series.map((app, i) => ({ ...app, color: colors[i] }));
-  if (all.some((v) => v > 0)) {
+  const layers = data.series.map((app, i) => ({
+    ...app,
+    color: seriesColors[i],
+  }));
+  if (rest.some((v) => v > 0)) {
     layers.push({
       name: metric === "listings" ? "New listings" : "Other apps",
       iconUrl: null,
       slug: "",
-      trend: all,
-      total: all.reduce((a, b) => a + b, 0),
-      color: metric === "listings" ? styles.ocean : styles.other,
+      trend: rest,
+      total: rest.reduce((a, b) => a + b, 0),
+      color: metric === "listings" ? styles.s1 : styles.other,
     });
   }
-  const baseline = buckets.map(() => 0);
+  // One series reads better as a line over a wash than as a solid block.
+  const lone = layers.length === 1;
+  const stackBase = buckets.map(() => 0);
   const path = (values: Array<number>) =>
     values.map((v, i) => `${(i + 0.5) * step},${y(v)}`);
-  const diff = data.current[metric] - data.previous[metric];
   const caption =
     metric === "mentions" ? "Bluesky mentions" : names[metric].toLowerCase();
+  const showLegend = metric !== "listings" && layers.length > 0;
+  const tipOnLeft = index >= 0 && index < buckets.length / 2;
+  const empty = buckets.every(
+    (b) => b.current[metric] === 0 && b.previous[metric] === 0,
+  );
+
   return (
     <section aria-label="Activity">
-      <nav aria-label="Activity metric" {...stylex.props(styles.tabs)}>
-        {metrics.map((key) => (
-          <Link
-            key={key}
-            to="/stats"
-            search={{ ...search, metric: key, page: undefined }}
-            resetScroll={false}
-            aria-current={metric === key ? "page" : undefined}
-            {...stylex.props(styles.tab, metric === key && styles.selected)}
-          >
-            {key === "mentions" ? "Mentions" : names[key]}{" "}
-            <span {...stylex.props(styles.tabValue)}>
-              {number.format(data.current[key])}
-            </span>
-          </Link>
-        ))}
-      </nav>
-      <div {...stylex.props(styles.split, styles.mast)}>
-        <div>
-          <h2 {...stylex.props(styles.hero)}>
-            <span {...stylex.props(styles.total)}>
-              {number.format(data.current[metric])}
-            </span>{" "}
-            {caption}
-          </h2>
-          <div {...stylex.props(styles.foot)}>
-            {date(start.date)} – {date(data.asOf)} ·{" "}
-            {diff === 0
-              ? "unchanged"
-              : number.format(Math.abs(diff)) +
-                (diff > 0 ? " more" : " fewer")}{" "}
-            vs previous {buckets.length}{" "}
-            {data.hourly ? "hours" : data.weekly ? "weeks" : "days"}
+      <MetricTiles data={data} search={search} />
+      <div {...stylex.props(styles.card)}>
+        <div {...stylex.props(styles.head)}>
+          <div>
+            <h2 {...stylex.props(styles.title)}>
+              {names[metric]} per {interval}
+            </h2>
+            <div {...stylex.props(styles.subtle)}>
+              {date(start.date)} – {date(data.asOf)} · dashed line is the
+              previous {buckets.length} {interval}s · UTC
+            </div>
           </div>
+          <a
+            aria-label="Download activity CSV"
+            download={`atstore-${data.range}-${start.date}.csv`}
+            href={csv(data)}
+            {...stylex.props(styles.tool)}
+          >
+            <Download size={15} aria-hidden /> CSV
+          </a>
         </div>
-        <a
-          aria-label="Download activity CSV"
-          download={`atstore-${data.range}-${start.date}.csv`}
-          href={csv(data)}
-          {...stylex.props(styles.tool)}
-        >
-          <Download size={15} /> CSV
-        </a>
-      </div>
-      <div
-        {...stylex.props(
-          styles.chart,
-          (metric === "listings" || layers.length === 0) && styles.single,
-        )}
-      >
-        <div>
-          <div {...stylex.props(styles.plot)}>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                aria-hidden
-                {...stylex.props(styles.line(i * 25 + "%"))}
-              >
-                <span {...stylex.props(styles.small, styles.tick)}>
-                  {number.format((i * ceiling) / 4)}
-                </span>
-              </div>
-            ))}
-            <svg
-              viewBox="0 0 1000 200"
-              width="100%"
-              height="100%"
-              preserveAspectRatio="none"
-              aria-hidden
-              {...stylex.props(styles.drawing)}
-            >
-              {layers.map((layer, k) => {
-                const lower = path(baseline).toReversed();
-                for (const [i, v] of layer.trend.entries()) baseline[i] += v;
-                return (
-                  <polygon
-                    key={layer.slug}
-                    points={[...path(baseline), ...lower].join(" ")}
-                    fill="currentColor"
-                    strokeWidth="1"
-                    vectorEffect="non-scaling-stroke"
-                    opacity={pinned === null || pinned === k ? 1 : 0.16}
-                    {...stylex.props(styles.shape, layer.color)}
-                  />
-                );
-              })}
-              <polyline
-                points={path(buckets.map((b) => b.previous[metric])).join(" ")}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeDasharray="4 4"
-                vectorEffect="non-scaling-stroke"
-              />
-              {active && (
-                <line
-                  x1={(index + 0.5) * step}
-                  x2={(index + 0.5) * step}
-                  y1={0}
-                  y2={200}
-                  stroke="currentColor"
-                  vectorEffect="non-scaling-stroke"
+        <div {...stylex.props(styles.chart, !showLegend && styles.single)}>
+          <div>
+            <div {...stylex.props(styles.plot)}>
+              {selected !== -1 && (
+                <div
+                  aria-hidden
+                  {...stylex.props(
+                    styles.band(
+                      (selected * 100) / buckets.length + "%",
+                      100 / buckets.length + "%",
+                    ),
+                  )}
                 />
               )}
-            </svg>
-            <div
-              {...stylex.props(styles.overlay)}
-              onPointerLeave={() => setHover(null)}
-            >
-              {buckets.map((b, i) => (
-                <Link
-                  key={b.date}
-                  to="/stats"
-                  preload={false}
-                  search={{
-                    ...search,
-                    date: selected === i ? undefined : b.date,
-                    page: undefined,
-                  }}
-                  resetScroll={false}
-                  aria-label={
-                    hint(b) + (selected === i ? " · Clear selection" : "")
-                  }
-                  tabIndex={i === Math.max(0, selected) ? 0 : -1}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === "mouse") setHover(i);
-                  }}
-                  onFocus={(event) => {
-                    if (event.currentTarget.matches(":focus-visible"))
-                      setHover(i);
-                  }}
-                  onBlur={() => setHover(null)}
-                  onKeyDown={(event) => {
-                    const next =
-                      event.key === "ArrowLeft"
-                        ? event.currentTarget.previousElementSibling
-                        : event.key === "ArrowRight"
-                          ? event.currentTarget.nextElementSibling
-                          : null;
-                    if (next instanceof HTMLElement) {
-                      event.preventDefault();
-                      next.focus();
-                    }
-                  }}
-                  {...stylex.props(styles.mark)}
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  aria-hidden
+                  {...stylex.props(
+                    styles.grid(i * 25 + "%"),
+                    i === 0 && styles.baseline,
+                  )}
+                >
+                  <span {...stylex.props(styles.tick)}>
+                    {number.format((i * ceiling) / 4)}
+                  </span>
+                </div>
+              ))}
+              {empty && (
+                <div {...stylex.props(styles.empty)}>
+                  No {caption} in this period or the one before
+                </div>
+              )}
+              <svg
+                viewBox="0 0 1000 200"
+                width="100%"
+                height="100%"
+                preserveAspectRatio="none"
+                aria-hidden
+                {...stylex.props(styles.drawing)}
+              >
+                {layers.map((layer, k) => {
+                  const lower = path(stackBase).toReversed();
+                  for (const [i, v] of layer.trend.entries()) stackBase[i] += v;
+                  const upper = path(stackBase);
+                  const faded = pinned !== null && pinned !== k;
+                  return (
+                    <g
+                      key={layer.slug}
+                      opacity={faded ? 0.18 : 1}
+                      {...stylex.props(layer.color)}
+                    >
+                      <polygon
+                        points={[...upper, ...lower].join(" ")}
+                        fill="currentColor"
+                        fillOpacity={lone ? 0.12 : 1}
+                        strokeWidth={lone ? 0 : 2}
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                        {...stylex.props(styles.surface)}
+                      />
+                      {lone && (
+                        <polyline
+                          points={upper.join(" ")}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+                    </g>
+                  );
+                })}
+                <polyline
+                  points={path(buckets.map((b) => b.previous[metric])).join(
+                    " ",
+                  )}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 4"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                  {...stylex.props(styles.previous)}
                 />
+              </svg>
+              {active && (
+                <>
+                  <div
+                    aria-hidden
+                    {...stylex.props(styles.crosshair(x(index)))}
+                  />
+                  <span
+                    aria-hidden
+                    {...stylex.props(
+                      styles.dot(x(index), pct(active.previous[metric])),
+                      styles.dotHollow,
+                      styles.previous,
+                    )}
+                  />
+                  <span
+                    aria-hidden
+                    {...stylex.props(
+                      styles.dot(x(index), pct(active.current[metric])),
+                      styles.dotFill,
+                      lone ? styles.s1 : styles.ink,
+                    )}
+                  />
+                  <div
+                    aria-hidden
+                    {...stylex.props(
+                      styles.tooltip,
+                      tipOnLeft
+                        ? styles.tipLeft(x(index))
+                        : styles.tipRight(
+                            ((buckets.length - index - 0.5) * 100) /
+                              buckets.length +
+                              "%",
+                          ),
+                    )}
+                  >
+                    <div {...stylex.props(styles.tipDate)}>
+                      {unit}
+                      {date(active.date, data.hourly)}
+                    </div>
+                    <div {...stylex.props(styles.tipRow)}>
+                      <span
+                        {...stylex.props(
+                          styles.key,
+                          lone ? styles.s1 : styles.ink,
+                        )}
+                      />
+                      <span {...stylex.props(styles.tipValue)}>
+                        {number.format(active.current[metric])}
+                      </span>
+                      {caption}
+                    </div>
+                    <div {...stylex.props(styles.tipRow)}>
+                      <span
+                        {...stylex.props(
+                          styles.key,
+                          styles.keyDashed,
+                          styles.previous,
+                        )}
+                      />
+                      <span {...stylex.props(styles.tipValue)}>
+                        {number.format(active.previous[metric])}
+                      </span>
+                      {priorLabel(active.priorDate)}
+                    </div>
+                  </div>
+                </>
+              )}
+              <div
+                {...stylex.props(styles.overlay)}
+                onPointerLeave={() => setHover(null)}
+              >
+                {buckets.map((b, i) => (
+                  <Link
+                    key={b.date}
+                    to="/stats"
+                    preload={false}
+                    search={{
+                      ...search,
+                      date: selected === i ? undefined : b.date,
+                      page: undefined,
+                    }}
+                    resetScroll={false}
+                    aria-label={
+                      hint(b) + (selected === i ? " · Clear selection" : "")
+                    }
+                    tabIndex={i === Math.max(0, selected) ? 0 : -1}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === "mouse") setHover(i);
+                    }}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible"))
+                        setHover(i);
+                    }}
+                    onBlur={() => setHover(null)}
+                    onKeyDown={(event) => {
+                      const next =
+                        event.key === "ArrowLeft"
+                          ? event.currentTarget.previousElementSibling
+                          : event.key === "ArrowRight"
+                            ? event.currentTarget.nextElementSibling
+                            : null;
+                      if (next instanceof HTMLElement) {
+                        event.preventDefault();
+                        next.focus();
+                      }
+                    }}
+                    {...stylex.props(styles.mark)}
+                  />
+                ))}
+              </div>
+            </div>
+            <div {...stylex.props(styles.axis)}>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <span key={i} {...stylex.props(i % 2 === 1 && styles.wide)}>
+                  {tickLabel(
+                    buckets[Math.round((i * (buckets.length - 1)) / 4)].date,
+                  )}
+                </span>
               ))}
             </div>
           </div>
-          <div {...stylex.props(styles.axis, styles.small)}>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <span key={i} {...stylex.props(i % 2 === 1 && styles.wide)}>
-                {tickLabel(
-                  buckets[Math.round((i * (buckets.length - 1)) / 4)].date,
-                )}
-              </span>
-            ))}
-          </div>
-        </div>
-        {metric !== "listings" && layers.length > 0 && (
-          <div {...stylex.props(styles.key)}>
-            <div {...stylex.props(styles.split, styles.foot)}>
-              <span>By app</span>
-              <span>{active ? unit + tickLabel(active.date) : "Total"}</span>
+          {showLegend && (
+            <div {...stylex.props(styles.legend)}>
+              <div {...stylex.props(styles.legendHead)}>
+                <span>By app</span>
+                <span>{active ? unit + tickLabel(active.date) : "Total"}</span>
+              </div>
+              {layers.map((item, i) => (
+                <button
+                  type="button"
+                  key={item.slug}
+                  aria-pressed={pinned === i}
+                  onClick={() => setPinned(pinned === i ? null : i)}
+                  {...stylex.props(
+                    styles.app,
+                    pinned === i && styles.appPinned,
+                    pinned !== null && pinned !== i && styles.faint,
+                  )}
+                >
+                  <span {...stylex.props(styles.swatch, item.color)} />
+                  {item.slug ? (
+                    <ListingIcon
+                      src={item.iconUrl}
+                      name={item.name}
+                      size={24}
+                    />
+                  ) : (
+                    <span />
+                  )}
+                  <span {...stylex.props(styles.appName)}>{item.name}</span>
+                  <span {...stylex.props(styles.value)}>
+                    {number.format(active ? item.trend[index] : item.total)}
+                  </span>
+                </button>
+              ))}
             </div>
-            {layers.map((item, i) => (
-              <button
-                type="button"
-                key={item.slug}
-                aria-pressed={pinned === i}
-                onClick={() => setPinned(pinned === i ? null : i)}
-                {...stylex.props(
-                  styles.app,
-                  pinned !== null && pinned !== i && styles.faint,
-                )}
-              >
-                <span {...stylex.props(styles.swatch, item.color)} />
-                {item.slug ? (
-                  <ListingIcon src={item.iconUrl} name={item.name} size={24} />
-                ) : (
-                  <span />
-                )}
-                <span {...stylex.props(styles.appName)}>{item.name}</span>
-                <span {...stylex.props(styles.value)}>
-                  {number.format(active ? item.trend[index] : item.total)}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div {...stylex.props(styles.split, styles.readout)}>
-        <span {...stylex.props(styles.focus)}>
-          {active ? (
-            `${unit}${date(active.date, data.hourly)} · ${number.format(active.current[metric])} vs ${number.format(active.previous[metric])} · ${priorLabel(active.priorDate)}`
+          )}
+        </div>
+        <div {...stylex.props(styles.foot)}>
+          {selected === -1 ? (
+            <span {...stylex.props(styles.footKey)}>
+              Select {data.hourly ? "an hour" : `a ${interval}`} to see its
+              apps. The current {interval} is still in progress.
+            </span>
           ) : (
             <>
-              <span {...stylex.props(styles.legend)} /> Previous period ·{" "}
-              {data.hourly ? "Hourly" : data.weekly ? "Weekly" : "Daily"} · UTC
+              <span {...stylex.props(styles.footKey)}>
+                Showing {unit.toLowerCase()}
+                {date(buckets[selected].date, data.hourly)}
+              </span>
+              <div {...stylex.props(styles.stepper)}>
+                {([-1, 1] as const).map(
+                  (dir) =>
+                    buckets[selected + dir] && (
+                      <Link
+                        key={dir}
+                        to="/stats"
+                        resetScroll={false}
+                        search={{
+                          ...search,
+                          date: buckets[selected + dir].date,
+                          page: undefined,
+                        }}
+                        aria-label={
+                          (dir === 1 ? "Next " : "Previous ") + interval
+                        }
+                        {...stylex.props(styles.stepLink)}
+                      >
+                        {dir === 1 ? (
+                          <ChevronRight size={16} />
+                        ) : (
+                          <ChevronLeft size={16} />
+                        )}
+                      </Link>
+                    ),
+                )}
+              </div>
             </>
           )}
-        </span>
-        {selected === -1 ? (
-          <span {...stylex.props(styles.foot)}>
-            Select {data.hourly ? "an hour" : data.weekly ? "a week" : "a day"}{" "}
-            to see its apps
-          </span>
-        ) : (
-          <div {...stylex.props(styles.stepper)}>
-            {([-1, 1] as const).map(
-              (dir) =>
-                buckets[selected + dir] && (
-                  <Link
-                    key={dir}
-                    to="/stats"
-                    resetScroll={false}
-                    search={{
-                      ...search,
-                      date: buckets[selected + dir].date,
-                      page: undefined,
-                    }}
-                    aria-label={
-                      (dir === 1 ? "Next " : "Previous ") +
-                      (data.hourly ? "hour" : data.weekly ? "week" : "day")
-                    }
-                    {...stylex.props(styles.stepLink)}
-                  >
-                    {dir === 1 ? (
-                      <ChevronRight size={16} />
-                    ) : (
-                      <ChevronLeft size={16} />
-                    )}
-                  </Link>
-                ),
-            )}
-          </div>
-        )}
+        </div>
       </div>
     </section>
   );

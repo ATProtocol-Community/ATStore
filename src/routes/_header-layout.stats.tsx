@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useQuery } from "@tanstack/react-query";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
@@ -8,20 +8,29 @@ import type { StatsData, StatsSearch } from "../lib/store-stats";
 
 import { PersonAvatar } from "../components/shelf/account/PersonAvatar";
 import { ListingIcon } from "../components/shelf/ListingIcon";
-import { MoreLink } from "../components/shelf/Section";
+import {
+  MoreLink,
+  PageHero,
+  SectionHeader,
+  ShelfSection,
+} from "../components/shelf/Section";
 import { Activity, Sparkline } from "../components/stats/Activity";
+import { chartColor } from "../components/stats/chart.stylex";
 import { date, names, number } from "../components/stats/format";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "../design-system/segmented-control";
 import { uiColor } from "../design-system/theme/color.stylex";
-import { blue } from "../design-system/theme/colors/blue.stylex";
-import { iris } from "../design-system/theme/colors/iris.stylex";
-import { jade } from "../design-system/theme/colors/jade.stylex";
-import { orange } from "../design-system/theme/colors/orange.stylex";
 import { breakpoints } from "../design-system/theme/media-queries.stylex";
-import { fontFamily } from "../design-system/theme/typography.stylex";
+import {
+  fontFamily,
+  fontWeight,
+} from "../design-system/theme/typography.stylex";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
 import { fetchBlueskyPublicProfilesBatch } from "../lib/bluesky-public-profile";
 import { buildRouteOgMeta } from "../lib/og-meta";
-import { validateStatsSearch } from "../lib/store-stats";
+import { periods, validateStatsSearch } from "../lib/store-stats";
 
 export const Route = createFileRoute("/_header-layout/stats")({
   validateSearch: validateStatsSearch,
@@ -37,121 +46,52 @@ export const Route = createFileRoute("/_header-layout/stats")({
 });
 
 const styles = stylex.create({
-  table: {
-    borderSpacing: { default: 2, [breakpoints.sm]: 5 },
-    fontSize: { default: 11, [breakpoints.sm]: 14 },
-    tableLayout: "fixed",
-    textAlign: "center",
-    marginTop: 12,
-    width: "100%",
-  },
-  cell: { borderRadius: 6, fontFamily: fontFamily.mono, height: 40 },
-  feature: {
-    fontSize: { default: 12, [breakpoints.sm]: 15 },
-    fontWeight: 600,
-    textAlign: "left",
-    width: { default: 76, [breakpoints.sm]: 160 },
-  },
-  heat: (fraction: number) => ({
-    backgroundColor: `color-mix(in srgb, currentColor ${Math.round(fraction * 28 + 3)}%, transparent)`,
-  }),
-  button: { borderWidth: 0, backgroundColor: "transparent", cursor: "pointer" },
-
-  block: { display: "block" },
-  page: {
-    marginInline: "auto",
-    paddingBlock: 36,
-    color: uiColor.text2,
-    fontVariantNumeric: "tabular-nums",
-    maxWidth: 1040,
-  },
-  split: {
-    alignItems: "center",
-    columnGap: 14,
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 12,
-  },
-  title: {
-    margin: 0,
-    fontFamily: fontFamily.title,
-    fontSize: { default: 36, [breakpoints.md]: 48 },
-    letterSpacing: "-0.035em",
-    lineHeight: 1.05,
-  },
-  heading: {
-    margin: 0,
-    fontFamily: fontFamily.title,
-    fontSize: 26,
-    letterSpacing: "-0.025em",
-  },
-  tabs: {
-    columnGap: 2,
-    display: "flex",
-  },
-  tab: {
-    paddingInline: { default: 11, [breakpoints.sm]: 16 },
-    textDecoration: "none",
-    alignItems: "center",
-    color: { default: uiColor.text1, ":hover": uiColor.text2 },
-    display: "inline-flex",
-    fontSize: 14,
-    fontWeight: 600,
-    justifyContent: "center",
-    minHeight: 44,
-  },
-  active: {
-    boxShadow: "inset 0 -2px currentColor",
-    color: uiColor.text2,
-  },
-  intro: {
-    color: uiColor.text1,
-    columnGap: 20,
-    display: "flex",
-    flexWrap: "wrap",
-    fontSize: 15,
-    rowGap: 8,
-    marginBottom: 22,
-    marginTop: 12,
-  },
-  section: { marginTop: 32 },
-
+  range: { maxWidth: "100%", overflowX: "auto" },
+  activity: { paddingBottom: { default: 44, [breakpoints.md]: 72 } },
   quiet: {
-    marginBlock: 6,
+    marginBlock: 0,
     color: uiColor.text1,
     fontSize: 14,
     lineHeight: 1.6,
   },
-  mono: { fontFamily: fontFamily.mono, fontSize: 13 },
-  strong: { color: uiColor.text2, fontWeight: 600 },
-  link: {
-    paddingBlock: 10,
+  mono: {
+    fontFamily: fontFamily.mono,
+    fontSize: 13,
+    fontVariantNumeric: "tabular-nums",
+  },
+  strong: { color: uiColor.text2, fontWeight: fontWeight.semibold },
+  textLink: {
     textDecoration: "underline",
-    color: blue.text1,
+    color: { default: uiColor.text2, ":hover": uiColor.text1 },
+    textDecorationColor: uiColor.border2,
     textUnderlineOffset: 3,
   },
-  grid: {
-    columnGap: 54,
+  quietLink: {
+    textDecoration: "none",
+    alignItems: "center",
+    color: { default: uiColor.text1, ":hover": uiColor.text2 },
+    display: "inline-flex",
+    fontSize: 15,
+    whiteSpace: "nowrap",
+    minHeight: 44,
+  },
+
+  // Leaders + Rising sit side by side on wide screens.
+  ranked: {
+    columnGap: 48,
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0,1fr)",
-      [breakpoints.md]: "repeat(2,minmax(0,1fr))",
+      [breakpoints.xl]: "minmax(0,1fr) 300px",
     },
-    rowGap: 36,
-    marginTop: 24,
+    rowGap: 40,
   },
-  divider: {
-    borderTopColor: uiColor.border2,
-    borderTopStyle: "solid",
-    borderTopWidth: 1,
-    paddingTop: 28,
-  },
+  rankedSingle: { gridTemplateColumns: "minmax(0,1fr)" },
   line: {
     paddingBlock: 10,
     textDecoration: "none",
     alignItems: "center",
-    color: { default: uiColor.text2, ":hover": blue.text1 },
+    color: uiColor.text2,
     columnGap: 12,
     display: "grid",
     gridTemplateColumns: {
@@ -164,13 +104,22 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomWidth: 1,
   },
-  labels: { color: uiColor.text1, fontSize: 13 },
+  labels: {
+    paddingBlock: 8,
+    color: uiColor.text1,
+    fontSize: 12,
+    fontWeight: fontWeight.semibold,
+    letterSpacing: "0.04em",
+    textTransform: "uppercase",
+  },
+  rank: { color: uiColor.text1 },
   product: { gridColumnEnd: "4", gridColumnStart: "2" },
   truncate: {
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  name: { fontWeight: fontWeight.semibold },
   sub: { color: uiColor.text1, display: "block", fontSize: 13, marginTop: 3 },
   right: { textAlign: "right" },
   extra: {
@@ -180,7 +129,7 @@ const styles = stylex.create({
   identity: {
     textDecoration: "none",
     alignItems: "center",
-    color: { default: uiColor.text2, ":hover": blue.text1 },
+    color: { default: uiColor.text2, ":hover": uiColor.text1 },
     columnGap: 12,
     display: "flex",
     minWidth: 0,
@@ -188,7 +137,7 @@ const styles = stylex.create({
   profile: {
     textDecoration: "none",
     alignItems: "center",
-    color: { default: uiColor.text1, ":hover": blue.text1 },
+    color: { default: uiColor.text1, ":hover": uiColor.text2 },
     columnGap: 6,
     display: "flex",
     fontSize: 13,
@@ -200,15 +149,20 @@ const styles = stylex.create({
   amount: {
     paddingBlock: 12,
     textDecoration: "none",
-    color: { default: uiColor.text2, ":hover": blue.text1 },
-    fontWeight: 600,
+    color: { default: uiColor.text2, ":hover": uiColor.text1 },
+    fontWeight: fontWeight.semibold,
     gridColumnStart: { default: "4", [breakpoints.md]: "auto" },
     gridRowStart: { default: "1", [breakpoints.md]: "auto" },
   },
-
   pager: { alignItems: "center", columnGap: 12, display: "inline-flex" },
+  pagerRow: {
+    alignItems: "center",
+    display: "flex",
+    justifyContent: "space-between",
+    marginTop: 16,
+  },
   action: {
-    borderRadius: 24,
+    borderRadius: 999,
     placeItems: "center",
     backgroundColor: {
       default: uiColor.component1,
@@ -219,11 +173,122 @@ const styles = stylex.create({
     height: 44,
     width: 44,
   },
+
+  // Rising: compact list of the biggest gains vs the previous period.
+  riseRow: {
+    textDecoration: "none",
+    alignItems: "center",
+    color: { default: uiColor.text2, ":hover": uiColor.text1 },
+    columnGap: 12,
+    display: "grid",
+    gridTemplateColumns: "32px minmax(0,1fr) auto",
+    borderBottomColor: uiColor.border1,
+    borderBottomStyle: "solid",
+    borderBottomWidth: 1,
+    minHeight: 56,
+  },
+  gain: {
+    alignItems: "flex-end",
+    display: "flex",
+    flexDirection: "column",
+    rowGap: 2,
+  },
+  gainValue: {
+    alignItems: "center",
+    color: uiColor.text2,
+    columnGap: 2,
+    display: "inline-flex",
+    fontWeight: fontWeight.semibold,
+  },
+  from: { color: uiColor.text1, fontSize: 12 },
+
+  // Monthly cohort heat table.
+  table: {
+    borderSpacing: { default: 2, [breakpoints.sm]: 4 },
+    fontSize: { default: 11, [breakpoints.sm]: 14 },
+    tableLayout: "fixed",
+    textAlign: "center",
+    width: "100%",
+  },
+  cell: {
+    borderRadius: 8,
+    fontFamily: fontFamily.mono,
+    fontVariantNumeric: "tabular-nums",
+    height: 44,
+  },
+  head: { color: uiColor.text1, fontWeight: fontWeight.medium },
+  feature: {
+    fontSize: { default: 12, [breakpoints.sm]: 14 },
+    fontWeight: fontWeight.semibold,
+    textAlign: "left",
+    width: { default: 76, [breakpoints.sm]: 160 },
+  },
+  totalCell: { backgroundColor: uiColor.component1 },
+  heat: (fraction: number) => ({
+    backgroundColor: `color-mix(in srgb, ${chartColor.series1} ${Math.round(fraction * 34 + 4)}%, transparent)`,
+  }),
+
+  // Catalog engagement tiles.
+  stats: {
+    gap: { default: 8, [breakpoints.md]: 12 },
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2,minmax(0,1fr))",
+      [breakpoints.md]: "repeat(4,minmax(0,1fr))",
+    },
+  },
+  stat: {
+    padding: { default: 14, [breakpoints.md]: 18 },
+    borderColor: uiColor.border1,
+    borderRadius: 16,
+    borderStyle: "solid",
+    borderWidth: 1,
+    backgroundColor: uiColor.bg,
+    display: "flex",
+    flexDirection: "column",
+    rowGap: 6,
+  },
+  statLabel: {
+    color: uiColor.text1,
+    fontSize: 13,
+    fontWeight: fontWeight.semibold,
+  },
+  statValue: {
+    color: uiColor.text2,
+    fontFamily: fontFamily.title,
+    fontSize: { default: 26, [breakpoints.md]: 32 },
+    fontWeight: fontWeight.bold,
+    letterSpacing: "-0.03em",
+    lineHeight: 1,
+  },
+  statNote: { color: uiColor.text1, fontSize: 12 },
+
+  breakdowns: {
+    columnGap: 56,
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0,1fr)",
+      [breakpoints.md]: "repeat(2,minmax(0,1fr))",
+    },
+    rowGap: 40,
+    marginTop: 40,
+  },
+  subheading: {
+    margin: 0,
+    color: uiColor.text2,
+    fontFamily: fontFamily.title,
+    fontSize: 20,
+    fontWeight: fontWeight.bold,
+    letterSpacing: "-0.017em",
+  },
+  subdesc: { marginBottom: 10, marginTop: 4 },
   meter: {
+    marginInline: -8,
+    paddingInline: 8,
     textDecoration: "none",
     alignItems: "center",
     color: uiColor.text2,
-    columnGap: 12,
+    columnGap: 14,
     display: "grid",
     fontSize: 14,
     gridTemplateColumns: "minmax(0,1.2fr) minmax(0,1fr) 52px",
@@ -233,26 +298,67 @@ const styles = stylex.create({
     minHeight: 44,
   },
   interactive: {
+    borderRadius: 8,
     backgroundColor: { default: "transparent", ":hover": uiColor.component1 },
   },
+  arrow: { color: uiColor.text1, verticalAlign: "-1px", marginLeft: 4 },
   track: {
-    borderRadius: 4,
+    borderRadius: 999,
     overflow: "hidden",
-    backgroundColor: uiColor.component2,
+    backgroundColor: chartColor.wash,
+    display: "block",
     height: 8,
   },
   fill: (width: string) => ({
-    borderRadius: 4,
-    backgroundColor: "currentColor",
+    borderRadius: 999,
+    backgroundColor: chartColor.series1,
+    display: "block",
     height: "100%",
+    minWidth: width === "0%" ? 0 : 4,
     width,
   }),
-  tags: { color: iris.text1 },
-  data: { color: jade.text1 },
-  has: { color: blue.text1 },
-  rating: { color: orange.text1 },
-  note: { color: uiColor.text1, fontSize: 14, lineHeight: 1.65, marginTop: 38 },
+  note: { color: uiColor.text1, fontSize: 14, lineHeight: 1.65 },
+  summary: {
+    color: uiColor.text2,
+    cursor: "pointer",
+    fontWeight: fontWeight.semibold,
+  },
 });
+
+function RangeControl({
+  range,
+  search,
+}: {
+  range: StatsData["range"];
+  search: StatsSearch;
+}) {
+  const navigate = useNavigate({ from: "/stats" });
+  return (
+    <SegmentedControl
+      aria-label="Time range"
+      size="lg"
+      selectedKeys={[range]}
+      style={styles.range}
+      onSelectionChange={(keys) => {
+        const [key] = keys;
+        const next = Object.keys(periods).find((id) => id === key) as
+          | StatsData["range"]
+          | undefined;
+        if (!next) return;
+        void navigate({
+          search: { ...search, range: next, date: undefined, page: undefined },
+          resetScroll: false,
+        });
+      }}
+    >
+      {Object.keys(periods).map((id) => (
+        <SegmentedControlItem key={id} id={id}>
+          {id}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}
 
 function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
   const { metric, selected, page, pages, weekly } = data;
@@ -276,43 +382,47 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
     mentions: "Most mentioned",
   }[metric];
   return (
-    <section {...stylex.props(styles.section)}>
-      <div {...stylex.props(styles.split)}>
-        <h2 {...stylex.props(styles.heading)}>{title}</h2>
-        {selected ? (
-          <Link
-            to="/stats"
-            search={{ ...search, date: undefined, page: undefined }}
-            resetScroll={false}
-            {...stylex.props(styles.link)}
-          >
-            Clear {data.hourly ? "hour" : weekly ? "week" : "day"}
-          </Link>
-        ) : (
-          <MoreLink
-            to="/apps"
-            search={{
-              sort: newest
-                ? "newest"
-                : metric === "mentions"
-                  ? "popular"
-                  : metric,
-            }}
-          >
-            Browse apps
-          </MoreLink>
-        )}
-      </div>
-      <p aria-live="polite" {...stylex.props(styles.quiet)}>
-        {data.matched === 0
-          ? "No activity for this period"
-          : number.format(data.matched) +
-            (data.matched === 1 ? " listing" : " listings")}{" "}
-        ·{" "}
-        {selected
-          ? (weekly ? "Week of " : "") + date(selected, data.hourly)
-          : date(data.buckets[0].date) + " – " + date(data.asOf)}
-      </p>
+    <div>
+      <SectionHeader
+        title={title}
+        description={
+          <span aria-live="polite">
+            {data.matched === 0
+              ? "No activity for this period"
+              : number.format(data.matched) +
+                (data.matched === 1 ? " listing" : " listings")}{" "}
+            ·{" "}
+            {selected
+              ? (weekly ? "Week of " : "") + date(selected, data.hourly)
+              : date(data.buckets[0].date) + " – " + date(data.asOf)}
+          </span>
+        }
+        action={
+          selected ? (
+            <Link
+              to="/stats"
+              search={{ ...search, date: undefined, page: undefined }}
+              resetScroll={false}
+              {...stylex.props(styles.quietLink)}
+            >
+              Clear {data.hourly ? "hour" : weekly ? "week" : "day"}
+            </Link>
+          ) : (
+            <MoreLink
+              to="/apps"
+              search={{
+                sort: newest
+                  ? "newest"
+                  : metric === "mentions"
+                    ? "popular"
+                    : metric,
+              }}
+            >
+              Browse apps
+            </MoreLink>
+          )
+        }
+      />
       {data.matched > 0 && (
         <div {...stylex.props(styles.line, styles.labels)}>
           <span>#</span>
@@ -340,7 +450,7 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
         const share = item.count / Math.max(1, periodCount);
         return (
           <div key={item.slug} {...stylex.props(styles.line)}>
-            <span {...stylex.props(styles.mono)}>{item.rank}</span>
+            <span {...stylex.props(styles.mono, styles.rank)}>{item.rank}</span>
             <Link
               to="/products/$productId"
               params={{ productId: item.slug }}
@@ -352,7 +462,7 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
                 size={40}
               />
               <span {...stylex.props(styles.truncate)}>
-                <strong>{item.name}</strong>
+                <span {...stylex.props(styles.name)}>{item.name}</span>
                 <span {...stylex.props(styles.sub, styles.truncate)}>
                   {item.tagline}
                 </span>
@@ -415,7 +525,7 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
       {pages > 1 && (
         <nav
           aria-label="Rankings"
-          {...stylex.props(styles.split, styles.quiet)}
+          {...stylex.props(styles.pagerRow, styles.quiet)}
         >
           Page {page} of {pages}
           <span {...stylex.props(styles.pager)}>
@@ -442,7 +552,52 @@ function Leaders({ data, search }: { data: StatsData; search: StatsSearch }) {
           </span>
         </nav>
       )}
-    </section>
+    </div>
+  );
+}
+
+function Rising({ data }: { data: StatsData }) {
+  const noun =
+    data.metric === "mentions"
+      ? "Bluesky mentions"
+      : names[data.metric].toLowerCase();
+  const span = data.hourly
+    ? "24 hours"
+    : `${data.buckets.length} ${data.weekly ? "weeks" : "days"}`;
+  return (
+    <div>
+      <SectionHeader
+        headingLevel={3}
+        title="Rising"
+        description={`Biggest gains in ${noun} over the previous ${span}.`}
+      />
+      {data.movers.length === 0 && (
+        <p {...stylex.props(styles.quiet)}>No app grew this period.</p>
+      )}
+      {data.movers.map((item) => (
+        <Link
+          key={item.slug}
+          to="/products/$productId"
+          params={{ productId: item.slug }}
+          aria-label={`${item.name} · ${item.current} ${noun}, up from ${item.previous}`}
+          {...stylex.props(styles.riseRow)}
+        >
+          <ListingIcon name={item.name} src={item.iconUrl} size={32} />
+          <span {...stylex.props(styles.truncate, styles.name)}>
+            {item.name}
+          </span>
+          <span {...stylex.props(styles.gain)}>
+            <span {...stylex.props(styles.gainValue, styles.mono)}>
+              <ArrowUpRight size={14} aria-hidden />+
+              {number.format(item.current - item.previous)}
+            </span>
+            <span {...stylex.props(styles.from, styles.mono)}>
+              {number.format(item.previous)} → {number.format(item.current)}
+            </span>
+          </span>
+        </Link>
+      ))}
+    </div>
   );
 }
 
@@ -462,8 +617,8 @@ function Breakdown({
   const max = Math.max(1, ...rows.map((row) => row.count));
   return (
     <section>
-      <h3 {...stylex.props(styles.heading)}>{title}</h3>
-      <p {...stylex.props(styles.quiet)}>{description}</p>
+      <h3 {...stylex.props(styles.subheading)}>{title}</h3>
+      <p {...stylex.props(styles.quiet, styles.subdesc)}>{description}</p>
       {rows.length === 0 && (
         <p {...stylex.props(styles.quiet)}>No matching listings.</p>
       )}
@@ -471,9 +626,16 @@ function Breakdown({
         const contents = (
           <>
             <span {...stylex.props(styles.truncate)}>
-              {row.label} {kind !== "rating" && <ArrowUpRight size={12} />}
+              {row.label}
+              {kind !== "rating" && (
+                <ArrowUpRight
+                  size={12}
+                  aria-hidden
+                  {...stylex.props(styles.arrow)}
+                />
+              )}
             </span>
-            <span {...stylex.props(styles.track, styles[kind])}>
+            <span {...stylex.props(styles.track)}>
               <span
                 {...stylex.props(
                   styles.fill(
@@ -481,7 +643,6 @@ function Breakdown({
                       (kind === "has" ? Math.max(1, total) : max) +
                       "%",
                   ),
-                  styles.block,
                 )}
               />
             </span>
@@ -528,42 +689,39 @@ const monthLabel = new Intl.DateTimeFormat("en-US", {
 function Cohorts({ months }: { months: StatsData["months"] }) {
   const [percent, setPercent] = useState(true);
   return (
-    <section {...stylex.props(styles.section, styles.divider)}>
-      <div {...stylex.props(styles.split)}>
-        <h2 {...stylex.props(styles.heading)}>New listings by month</h2>
-        <div {...stylex.props(styles.tabs)}>
-          {["Share", "Count"].map((label, i) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={percent === (i === 0)}
-              onClick={() => setPercent(i === 0)}
-              {...stylex.props(
-                styles.tab,
-                styles.button,
-                percent === (i === 0) && styles.active,
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p {...stylex.props(styles.quiet)}>
-        Across the whole store, grouped by month added. Features reflect current
-        settings. The final month is in progress.
-      </p>
+    <ShelfSection>
+      <SectionHeader
+        title="New listings by month"
+        description="Across the whole store, grouped by month added. Features reflect current settings. The final month is in progress."
+        action={
+          <SegmentedControl
+            aria-label="Show cohorts as"
+            selectedKeys={[percent ? "share" : "count"]}
+            onSelectionChange={(keys) => {
+              const [key] = keys;
+              setPercent(key === "share");
+            }}
+          >
+            <SegmentedControlItem id="share">Share</SegmentedControlItem>
+            <SegmentedControlItem id="count">Count</SegmentedControlItem>
+          </SegmentedControl>
+        }
+      />
       <table
         aria-label="Current features of new listings by month"
         {...stylex.props(styles.table)}
       >
         <thead>
           <tr>
-            <th scope="col" {...stylex.props(styles.feature)}>
+            <th scope="col" {...stylex.props(styles.feature, styles.head)}>
               Added
             </th>
             {months.map((m) => (
-              <th scope="col" key={m.month} {...stylex.props(styles.cell)}>
+              <th
+                scope="col"
+                key={m.month}
+                {...stylex.props(styles.cell, styles.head)}
+              >
                 <time dateTime={m.month} title={m.month}>
                   {monthLabel.format(new Date(m.month + "-01"))}
                 </time>
@@ -577,7 +735,10 @@ function Cohorts({ months }: { months: StatsData["months"] }) {
               All listings
             </th>
             {months.map((m) => (
-              <td key={m.month} {...stylex.props(styles.cell, styles.strong)}>
+              <td
+                key={m.month}
+                {...stylex.props(styles.cell, styles.strong, styles.totalCell)}
+              >
                 {number.format(m.total)}
               </td>
             ))}
@@ -614,69 +775,97 @@ function Cohorts({ months }: { months: StatsData["months"] }) {
           })}
         </tbody>
       </table>
-    </section>
+    </ShelfSection>
+  );
+}
+
+function Engagement({ data }: { data: StatsData }) {
+  const { engagement, total } = data;
+  const share = (n: number) =>
+    total ? Math.round((100 * n) / total) + "%" : "—";
+  const tiles = [
+    {
+      label: "Average rating",
+      value:
+        engagement.averageRating === null
+          ? "—"
+          : engagement.averageRating.toFixed(1) + " ★",
+      note: `Across ${number.format(engagement.rated)} rated listings`,
+    },
+    {
+      label: "Reviewed",
+      value: share(engagement.reviewed),
+      note: `${number.format(engagement.reviewed)} listings with a review`,
+    },
+    {
+      label: "Favorited",
+      value: share(engagement.favorited),
+      note: `${number.format(engagement.favorited)} listings with a favorite`,
+    },
+    {
+      label: "Official account",
+      value: share(engagement.official),
+      note: `${number.format(engagement.official)} listings linked to Bluesky`,
+    },
+  ];
+  return (
+    <div {...stylex.props(styles.stats)}>
+      {tiles.map((tile) => (
+        <div key={tile.label} {...stylex.props(styles.stat)}>
+          <span {...stylex.props(styles.statLabel)}>{tile.label}</span>
+          <span {...stylex.props(styles.statValue)}>{tile.value}</span>
+          <span {...stylex.props(styles.statNote)}>{tile.note}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
 function Stats() {
   const data = Route.useLoaderData();
   const search = Route.useSearch();
-
   const rated = data.ratings.reduce((sum, row) => sum + row.count, 0);
+  const rising = data.metric !== "listings";
   return (
-    <div {...stylex.props(styles.page)}>
-      <div {...stylex.props(styles.split)}>
-        <h1 {...stylex.props(styles.title)}>Store stats</h1>
-        <nav aria-label="Time range" {...stylex.props(styles.tabs)}>
-          {(["24h", "7d", "30d", "12w", "52w"] as const).map((range) => (
-            <Link
-              key={range}
-              to="/stats"
-              search={{ ...search, range, date: undefined, page: undefined }}
-              resetScroll={false}
-              aria-current={range === data.range ? "true" : undefined}
-              {...stylex.props(
-                styles.tab,
-                data.range === range && styles.active,
-              )}
-            >
-              {range}
-            </Link>
-          ))}
-        </nav>
+    <>
+      <PageHero
+        eyebrow="Stats"
+        title="Store stats"
+        description={
+          <>
+            <span {...stylex.props(styles.strong)}>
+              {number.format(data.total)}
+            </span>{" "}
+            listings,{" "}
+            <span {...stylex.props(styles.strong)}>
+              {number.format(data.favorites)}
+            </span>{" "}
+            favorites and{" "}
+            <span {...stylex.props(styles.strong)}>
+              {number.format(data.reviews)}
+            </span>{" "}
+            reviews. Updated {date(data.asOf)}, {data.asOf.slice(11, 16)} UTC.
+          </>
+        }
+        aside={<RangeControl range={data.range} search={search} />}
+      />
+      <div {...stylex.props(styles.activity)}>
+        <Activity key={data.metric + data.range} data={data} search={search} />
       </div>
-      <div {...stylex.props(styles.intro)}>
-        {(
-          [
-            ["listings", data.total],
-            ["favorites", data.favorites],
-            ["reviews", data.reviews],
-          ] as const
-        ).map(([label, value]) => (
-          <span key={label}>
-            <strong {...stylex.props(styles.strong)}>
-              {number.format(value)}
-            </strong>{" "}
-            {label}
-          </span>
-        ))}
-        <span>
-          As of {date(data.asOf)}, {data.asOf.slice(11, 16)} UTC
-        </span>
-      </div>
-      <Activity key={data.metric + data.range} data={data} search={search} />
-      <p {...stylex.props(styles.quiet)}>
-        The current {data.hourly ? "hour" : data.weekly ? "week" : "day"} is
-        still in progress.
-      </p>
-      <Leaders data={data} search={search} />
+      <ShelfSection>
+        <div {...stylex.props(styles.ranked, !rising && styles.rankedSingle)}>
+          <Leaders data={data} search={search} />
+          {rising && <Rising data={data} />}
+        </div>
+      </ShelfSection>
       <Cohorts months={data.months} />
-      <section {...stylex.props(styles.section, styles.divider)}>
-        <h2 {...stylex.props(styles.heading)}>Inside the catalog</h2>
-        <p {...stylex.props(styles.quiet)}>
-          {number.format(data.total)} listings across all dates.
-        </p>
-        <div {...stylex.props(styles.grid)}>
+      <ShelfSection>
+        <SectionHeader
+          title="Inside the catalog"
+          description={`${number.format(data.total)} listings across all dates.`}
+        />
+        <Engagement data={data} />
+        <div {...stylex.props(styles.breakdowns)}>
           <Breakdown
             title="Features"
             description="Listings with each feature. An app can have several."
@@ -713,28 +902,33 @@ function Stats() {
             total={data.total}
           />
         </div>
-      </section>
-      <details {...stylex.props(styles.note)}>
-        <summary>How these numbers are counted</summary>
-        <p>
-          <a href="/api/stats.json" {...stylex.props(styles.link)}>
-            Download app activity as JSON
-          </a>{" "}
-          for listings added in the last 30 days. The feed compares the last 24
-          complete hours with the previous 24.
-        </p>
-        <p>
-          Stats cover verified listings in Browse apps. New listings use their
-          store creation date. Spaces uses current OAuth permissions, and open
-          source uses the current source link. Both are current attributes of a
-          listing.
-        </p>
-        <p>
-          Favorites and reviews use the creation dates of records still in the
-          store. Mentions count indexed Bluesky posts once per matched listing.
-          Deleted records can change historical totals. Weeks begin Monday UTC.
-        </p>
-      </details>
-    </div>
+      </ShelfSection>
+      <ShelfSection>
+        <details {...stylex.props(styles.note)}>
+          <summary {...stylex.props(styles.summary)}>
+            How these numbers are counted
+          </summary>
+          <p>
+            <a href="/api/stats.json" {...stylex.props(styles.textLink)}>
+              Download app activity as JSON
+            </a>{" "}
+            for listings added in the last 30 days. The feed compares the last
+            24 complete hours with the previous 24.
+          </p>
+          <p>
+            Stats cover verified listings in Browse apps. New listings use their
+            store creation date. Spaces uses current OAuth permissions, and open
+            source uses the current source link. Both are current attributes of
+            a listing.
+          </p>
+          <p>
+            Favorites and reviews use the creation dates of records still in the
+            store. Mentions count indexed Bluesky posts once per matched
+            listing. Deleted records can change historical totals. Weeks begin
+            Monday UTC.
+          </p>
+        </details>
+      </ShelfSection>
+    </>
   );
 }
