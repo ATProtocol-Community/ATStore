@@ -569,7 +569,7 @@ function Rising({ data }: { data: StatsData }) {
       <SectionHeader
         headingLevel={3}
         title="Rising"
-        description={`Biggest gains in ${noun} over the previous ${span}.`}
+        description={`Biggest gains in ${noun}, last ${span} vs the ${span} before.`}
       />
       {data.movers.length === 0 && (
         <p {...stylex.props(styles.quiet)}>No app grew this period.</p>
