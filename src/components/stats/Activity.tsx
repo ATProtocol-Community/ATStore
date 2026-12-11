@@ -7,13 +7,16 @@ import {
   ChevronRight,
   Download,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import type { Metric, StatsData, StatsSearch } from "../../lib/store-stats";
 
 import { animationDuration } from "../../design-system/theme/animations.stylex";
 import { uiColor } from "../../design-system/theme/color.stylex";
-import { breakpoints } from "../../design-system/theme/media-queries.stylex";
+import {
+  breakpoints,
+  mediaQueries,
+} from "../../design-system/theme/media-queries.stylex";
 import { shadow } from "../../design-system/theme/shadow.stylex";
 import {
   fontFamily,
@@ -22,7 +25,14 @@ import {
 import { metrics } from "../../lib/store-stats";
 import { ListingIcon } from "../shelf/ListingIcon";
 import { chartColor } from "./chart.stylex";
+import { areaPath, linePath } from "./curve";
 import { date, names, number } from "./format";
+
+// Draw the chart in from the left when the metric or range changes.
+const reveal = stylex.keyframes({
+  from: { clipPath: "inset(0 100% 0 0)" },
+  to: { clipPath: "inset(0 0 0 0)" },
+});
 
 const styles = stylex.create({
   // Metric tabs: an underlined row, each with its current count.
@@ -97,25 +107,6 @@ const styles = stylex.create({
   delta: { alignItems: "center", columnGap: 2, display: "inline-flex" },
   up: { color: uiColor.text2, fontWeight: fontWeight.semibold },
 
-  card: {
-    padding: { default: 16, [breakpoints.md]: 28 },
-    borderColor: uiColor.border1,
-    borderRadius: 20,
-    borderStyle: "solid",
-    borderWidth: 1,
-    backgroundColor: uiColor.bg,
-    minWidth: 0,
-  },
-  head: {
-    alignItems: "baseline",
-    columnGap: 12,
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 6,
-    marginBottom: 6,
-  },
-  subtle: { color: uiColor.text1, fontSize: 13, lineHeight: 1.5 },
   tool: {
     textDecoration: "none",
     alignItems: "center",
@@ -170,7 +161,15 @@ const styles = stylex.create({
     top: 0,
     width,
   }),
-  drawing: { inset: 0, pointerEvents: "none", position: "absolute" },
+  drawing: {
+    inset: 0,
+    overflow: "visible",
+    animationDuration: "900ms",
+    animationName: { default: reveal, [mediaQueries.reducedMotion]: "none" },
+    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    pointerEvents: "none",
+    position: "absolute",
+  },
   empty: {
     inset: 0,
     placeItems: "center",
@@ -180,7 +179,11 @@ const styles = stylex.create({
     pointerEvents: "none",
     position: "absolute",
   },
-  surface: { stroke: uiColor.bg },
+  surface: { stroke: uiColor.bgSubtle },
+  layer: {
+    transitionDuration: animationDuration.default,
+    transitionProperty: "opacity",
+  },
   s1: { color: chartColor.series1 },
   s2: { color: chartColor.series2 },
   s3: { color: chartColor.series3 },
@@ -200,7 +203,7 @@ const styles = stylex.create({
     width: 1,
   }),
   dot: (left: string, bottom: string) => ({
-    borderColor: uiColor.bg,
+    borderColor: uiColor.bgSubtle,
     borderRadius: "50%",
     borderStyle: "solid",
     borderWidth: 2,
@@ -215,7 +218,7 @@ const styles = stylex.create({
   }),
   dotFill: { backgroundColor: "currentColor" },
   dotHollow: {
-    backgroundColor: uiColor.bg,
+    backgroundColor: uiColor.bgSubtle,
     boxShadow: "inset 0 0 0 2px currentColor",
   },
   tooltip: {
@@ -338,12 +341,15 @@ const styles = stylex.create({
     flexWrap: "wrap",
     justifyContent: "space-between",
     rowGap: 8,
-    borderTopColor: uiColor.border1,
-    borderTopStyle: "solid",
-    borderTopWidth: 1,
-    marginTop: 16,
+    marginTop: 12,
     minHeight: 44,
-    paddingTop: 12,
+  },
+  keys: {
+    alignItems: "center",
+    columnGap: 16,
+    display: "flex",
+    flexWrap: "wrap",
+    rowGap: 4,
   },
   footKey: {
     alignItems: "center",
@@ -352,6 +358,7 @@ const styles = stylex.create({
     display: "inline-flex",
     fontSize: 12,
   },
+  keyLine: { width: 16 },
   stepper: { alignItems: "center", columnGap: 6, display: "flex" },
   stepLink: {
     borderRadius: 999,
@@ -376,9 +383,10 @@ export function Sparkline({
   values: Array<number>;
 }) {
   const max = Math.max(1, ...values);
-  const line = values
-    .map((v, i) => `${(i * 78) / (values.length - 1)},${26 - (24 * v) / max}`)
-    .join(" ");
+  const line = values.map(
+    (v, i) => [(i * 78) / (values.length - 1), 26 - (24 * v) / max] as const,
+  );
+  const base = line.map(([x]) => [x, 27] as const);
   return (
     <svg
       width={width}
@@ -388,13 +396,13 @@ export function Sparkline({
       aria-hidden
       {...stylex.props(styles.s1)}
     >
-      <polygon points={`0,27 ${line} 78,27`} fill="currentColor" opacity=".1" />
-      <polyline
-        points={line}
+      <path d={areaPath(line, base)} fill="currentColor" opacity=".1" />
+      <path
+        d={linePath(line)}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
-        strokeLinejoin="round"
+        strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />
     </svg>
@@ -543,8 +551,9 @@ export function Activity({
   // One series reads better as a line over a wash than as a solid block.
   const lone = layers.length === 1;
   const stackBase = buckets.map(() => 0);
-  const path = (values: Array<number>) =>
-    values.map((v, i) => `${(i + 0.5) * step},${y(v)}`);
+  const uid = useId();
+  const points = (values: Array<number>) =>
+    values.map((v, i) => [(i + 0.5) * step, y(v)] as const);
   const caption =
     metric === "mentions" ? "Bluesky mentions" : names[metric].toLowerCase();
   const showLegend = metric !== "listings" && layers.length > 0;
@@ -591,13 +600,7 @@ export function Activity({
           <Download size={15} aria-hidden /> CSV
         </a>
       </div>
-      <div {...stylex.props(styles.card)}>
-        <div {...stylex.props(styles.head)}>
-          <span {...stylex.props(styles.subtle)}>
-            {names[metric]} per {interval} · dashed line is the previous{" "}
-            {buckets.length} {interval}s · UTC
-          </span>
-        </div>
+      <div>
         <div {...stylex.props(styles.chart, !showLegend && styles.single)}>
           <div>
             <div {...stylex.props(styles.plot)}>
@@ -640,48 +643,53 @@ export function Activity({
                 {...stylex.props(styles.drawing)}
               >
                 {layers.map((layer, k) => {
-                  const lower = path(stackBase).toReversed();
+                  const lower = points(stackBase);
                   for (const [i, v] of layer.trend.entries()) stackBase[i] += v;
-                  const upper = path(stackBase);
+                  const upper = points(stackBase);
                   const faded = pinned !== null && pinned !== k;
+                  const fill = `${uid}-fill-${k}`;
                   return (
                     <g
                       key={layer.slug}
-                      opacity={faded ? 0.18 : 1}
-                      {...stylex.props(layer.color)}
+                      opacity={faded ? 0.15 : 1}
+                      {...stylex.props(styles.layer, layer.color)}
                     >
-                      <polygon
-                        points={[...upper, ...lower].join(" ")}
-                        fill="currentColor"
-                        fillOpacity={lone ? 0.12 : 1}
-                        strokeWidth={lone ? 0 : 2}
+                      <defs>
+                        <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+                          <stop
+                            offset="0"
+                            stopColor="currentColor"
+                            stopOpacity={lone ? 0.3 : 1}
+                          />
+                          <stop
+                            offset="1"
+                            stopColor="currentColor"
+                            stopOpacity={lone ? 0 : 0.62}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <path d={areaPath(upper, lower)} fill={`url(#${fill})`} />
+                      {/* A surface-coloured edge on top of each layer keeps neighbours apart. */}
+                      <path
+                        d={linePath(upper)}
+                        fill="none"
+                        stroke={lone ? "currentColor" : undefined}
+                        strokeWidth={lone ? 2.5 : 2}
+                        strokeLinecap="round"
                         strokeLinejoin="round"
                         vectorEffect="non-scaling-stroke"
-                        {...stylex.props(styles.surface)}
+                        {...stylex.props(!lone && styles.surface)}
                       />
-                      {lone && (
-                        <polyline
-                          points={upper.join(" ")}
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      )}
                     </g>
                   );
                 })}
-                <polyline
-                  points={path(buckets.map((b) => b.previous[metric])).join(
-                    " ",
-                  )}
+                <path
+                  d={linePath(points(buckets.map((b) => b.previous[metric])))}
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.5"
-                  strokeDasharray="4 4"
-                  strokeLinejoin="round"
+                  strokeDasharray="3 5"
+                  strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                   {...stylex.props(styles.previous)}
                 />
@@ -846,10 +854,38 @@ export function Activity({
         </div>
         <div {...stylex.props(styles.foot)}>
           {selected === -1 ? (
-            <span {...stylex.props(styles.footKey)}>
-              Select {data.hourly ? "an hour" : `a ${interval}`} to see its
-              apps. The current {interval} is still in progress.
-            </span>
+            <>
+              <span {...stylex.props(styles.keys)}>
+                <span {...stylex.props(styles.footKey)}>
+                  <span
+                    {...stylex.props(
+                      styles.key,
+                      styles.keyLine,
+                      lone ? styles.s1 : styles.ink,
+                    )}
+                  />
+                  This period
+                </span>
+                <span {...stylex.props(styles.footKey)}>
+                  <span
+                    {...stylex.props(
+                      styles.key,
+                      styles.keyDashed,
+                      styles.keyLine,
+                      styles.previous,
+                    )}
+                  />
+                  Previous {buckets.length} {interval}s
+                </span>
+                <span {...stylex.props(styles.footKey)}>
+                  UTC · the current {interval} is in progress
+                </span>
+              </span>
+              <span {...stylex.props(styles.footKey)}>
+                Select {data.hourly ? "an hour" : `a ${interval}`} to see its
+                apps
+              </span>
+            </>
           ) : (
             <>
               <span {...stylex.props(styles.footKey)}>
