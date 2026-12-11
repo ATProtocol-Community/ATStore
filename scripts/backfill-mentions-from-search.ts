@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+/**
+ * Recover listing mentions for a window the Jetstream watcher missed (Jetstream only replays about
+ * a day). Searches public Bluesky post search for each listing's handle, hosts and name, runs every
+ * post found through the normal mention matcher, and inserts the hits (existing rows are left
+ * alone). Dry run by default.
+ *
+ *   pnpm listing:backfill-mentions-from-search -- --since 2026-11-29T23:00:00Z --until 2026-12-04T09:00:00Z
+ *   pnpm listing:backfill-mentions-from-search -- --since … --until … --apply
+ */
+import "dotenv/config";
+import type { FacetSlice } from "#/lib/trending/mention-matcher";
+
+import * as schema from "#/db/schema";
+import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
+import {
+  collectUriFields,
+  loadListingMentionIndex,
+} from "#/lib/trending/jetstream-ingest";
+import {
+  excerptText,
+  extractUrlsFromText,
+  facetLinkUris,
+  facetMentionHandles,
+  hostnameFromUrl,
+  isOnSharedListingHost,
+  matchPostToListings,
+} from "#/lib/trending/mention-matcher";
+import { recomputeListingTrending } from "#/lib/trending/recompute-listing-trending";
+
+const SEARCH_URL = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts";
+const MAX_PAGES_PER_TERM = 30;
+const CONCURRENCY = 4;
+
+type SearchPost = {
+  uri: string;
+  cid: string;
+  author: { did: string; handle?: string };
+  record: {
+    text?: string;
+    facets?: Array<unknown>;
+    embed?: unknown;
+    createdAt?: string;
+  };
+};
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i === -1 ? undefined : process.argv[i + 1];
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchPage(params: URLSearchParams) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await fetch(`${SEARCH_URL}?${params}`);
+    if (res.ok) {
+      return (await res.json()) as {
+        posts: Array<SearchPost>;
+        cursor?: string;
+      };
+    }
+    if (res.status === 400) return null;
+    await sleep(5000 * 3 ** attempt);
+  }
+  throw new Error(`search failed for ${params.get("q")}`);
+}
+
+async function searchTerm(
+  q: string,
+  since: string,
+  until: string,
+  into: Map<string, SearchPost>,
+) {
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES_PER_TERM; page++) {
+    const params = new URLSearchParams({
+      q,
+      since,
+      until,
+      limit: "100",
+      sort: "latest",
+    });
+    if (cursor) params.set("cursor", cursor);
+    const data = await fetchPage(params);
+    if (!data) return;
+    for (const post of data.posts) into.set(post.uri, post);
+    if (!data.cursor || data.posts.length === 0) return;
+    cursor = data.cursor;
+  }
+}
+
+async function main() {
+  const since = arg("since");
+  const until = arg("until");
+  if (!process.env.DATABASE_URL?.trim() || !since || !until) {
+    console.error("DATABASE_URL, --since and --until are required");
+    process.exit(1);
+  }
+  const apply = process.argv.includes("--apply");
+  const { db, dbClient } = await import("#/db/index.server");
+
+  try {
+    const index = await loadListingMentionIndex(db, true);
+
+    const terms = new Set<string>();
+    for (const row of index.listings) {
+      if (row.productAccountHandle)
+        terms.add(row.productAccountHandle.toLowerCase());
+      for (const url of [row.externalUrl, row.sourceUrl]) {
+        const host = url ? hostnameFromUrl(url)?.replace(/^www\./, "") : null;
+        if (host && !isOnSharedListingHost(url)) terms.add(host);
+      }
+      const name = row.name.trim().toLowerCase();
+      if (name.length >= 4) terms.add(name.includes(" ") ? `"${name}"` : name);
+    }
+
+    const posts = new Map<string, SearchPost>();
+    const queue = [...terms];
+    let done = 0;
+    const failed: Array<string> = [];
+    await Promise.all(
+      Array.from({ length: CONCURRENCY }, async () => {
+        for (let term = queue.shift(); term; term = queue.shift()) {
+          try {
+            await searchTerm(term, since, until, posts);
+          } catch {
+            failed.push(term);
+          }
+          if (++done % 100 === 0) {
+            console.log(
+              `searched ${done}/${terms.size} terms, ${posts.size} posts`,
+            );
+          }
+        }
+      }),
+    );
+    console.log(`searched ${terms.size} terms, ${posts.size} unique posts`);
+    if (failed.length > 0)
+      console.log(`failed terms (${failed.length}):`, failed.join(", "));
+
+    const rows: Array<typeof schema.storeListingMentions.$inferInsert> = [];
+    for (const post of posts.values()) {
+      const text = post.record.text ?? "";
+      const facets = post.record.facets as FacetSlice[] | undefined;
+      const hits = matchPostToListings({
+        index,
+        text,
+        urls: [
+          ...extractUrlsFromText(text),
+          ...facetLinkUris(facets),
+          ...collectUriFields(post.record.embed),
+        ],
+        facetHandles: facetMentionHandles(text, facets),
+      });
+      const createdAt = post.record.createdAt
+        ? new Date(post.record.createdAt)
+        : null;
+      if (
+        !createdAt ||
+        createdAt < new Date(since) ||
+        createdAt >= new Date(until)
+      )
+        continue;
+      for (const hit of hits) {
+        rows.push({
+          storeListingId: hit.storeListingId,
+          source: "search_backfill",
+          postUri: post.uri,
+          postCid: post.cid,
+          authorDid: post.author.did,
+          authorHandle: post.author.handle ?? null,
+          postText: excerptText(text),
+          postCreatedAt: createdAt,
+          matchType: hit.matchType,
+          matchConfidence: hit.confidence,
+          matchEvidence: hit.evidence,
+          indexedAt: new Date(),
+        });
+      }
+    }
+
+    const nameById = new Map(index.listings.map((r) => [r.id, r.slug]));
+    const perListing = new Map<string, number>();
+    for (const row of rows) {
+      perListing.set(
+        row.storeListingId,
+        (perListing.get(row.storeListingId) ?? 0) + 1,
+      );
+    }
+    console.table(
+      [...perListing]
+        .toSorted((a, b) => b[1] - a[1])
+        .slice(0, 40)
+        .map(([id, n]) => ({ slug: nameById.get(id), mentions: n })),
+    );
+    console.log(`${rows.length} mentions across ${perListing.size} listings`);
+
+    if (!apply) {
+      console.log("Dry run. Re-run with --apply to insert.");
+      return;
+    }
+
+    let inserted = 0;
+    for (let i = 0; i < rows.length; i += 500) {
+      const result = await db
+        .insert(schema.storeListingMentions)
+        .values(rows.slice(i, i + 500))
+        .onConflictDoNothing({
+          target: [
+            schema.storeListingMentions.storeListingId,
+            schema.storeListingMentions.postUri,
+          ],
+        })
+        .returning({ id: schema.storeListingMentions.id });
+      inserted += result.length;
+    }
+    console.log(`inserted ${inserted} new mentions`);
+
+    for (const id of perListing.keys()) {
+      await recomputeListingTrending(db, id);
+      try {
+        await refreshListingPageSnapshot(db, id);
+      } catch {
+        // Non-fatal.
+      }
+    }
+    console.log(`recomputed trending for ${perListing.size} listings`);
+  } finally {
+    await dbClient.end({ timeout: 5 });
+  }
+}
+
+void main();

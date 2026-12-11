@@ -733,6 +733,46 @@ describe("app store links", () => {
     expect(hits.map((h) => h.storeListingId)).toEqual(["ios"]);
   });
 
+  it("matches code hosts and link shorteners by path only", () => {
+    const shared = buildListingMentionIndex([
+      {
+        id: "gitlab-repo",
+        name: "Adenosine PDS",
+        slug: "adenosine-pds",
+        sourceUrl:
+          "https://gitlab.com/bnewbold/adenosine/-/tree/main/adenosine-pds",
+        externalUrl:
+          "https://gitlab.com/bnewbold/adenosine/-/tree/main/adenosine-pds",
+        productAccountHandle: null,
+      },
+      {
+        id: "short-link",
+        name: "Boost Blue",
+        slug: "boost-blue",
+        sourceUrl: "https://onelink.to/boost-blue-atst",
+        externalUrl: "https://onelink.to/boost-blue-atst",
+        productAccountHandle: null,
+      },
+    ]);
+    const matchShared = (url: string) =>
+      matchPostToListings({
+        index: shared,
+        text: "",
+        urls: [url],
+        facetHandles: [],
+      }).map((h) => h.storeListingId);
+    expect(matchShared("https://gitlab.com/inkscape/inkscape")).toEqual([]);
+    expect(matchShared("https://onelink.to/some-other-app")).toEqual([]);
+    expect(
+      matchShared(
+        "https://gitlab.com/bnewbold/adenosine/-/tree/main/adenosine-pds",
+      ),
+    ).toEqual(["gitlab-repo"]);
+    expect(matchShared("https://onelink.to/boost-blue-atst")).toEqual([
+      "short-link",
+    ]);
+  });
+
   it("does not match store hosts through standard.site posts", () => {
     const hits = matchPostToListings({
       index,
