@@ -11,6 +11,7 @@ import {
   toggleBrowseFilter,
   validateBrowseSearch,
 } from "./browse-listings";
+import { storeStats } from "./store-stats";
 
 function listing(overrides: Partial<BrowseListing>): BrowseListing {
   return {
@@ -253,5 +254,85 @@ describe("queryBrowseListings", () => {
     expect(page.totalPages).toBe(1);
     expect(page.page).toBe(1);
     expect(page.facets.tags.find((t) => t.id === "social")?.count).toBe(15);
+  });
+});
+
+describe("store stats", () => {
+  const now = new Date("2026-01-05T08:00:00Z");
+  const sunday = listing({
+    name: "Sunday",
+    createdAt: "2026-01-04T23:59:59.999Z",
+    favoriteCount: 4,
+  });
+  const monday = listing({
+    name: "Monday",
+    createdAt: "2026-01-05T00:00:00Z",
+    supportsSpaces: true,
+    reviewCount: 2,
+  });
+  const old = listing({
+    name: "Old",
+    createdAt: "2025-01-01T00:00:00Z",
+    favoriteCount: 6,
+  });
+  const catalog = [sunday, monday, old];
+
+  it("splits weeks at Monday UTC and keeps older listings in the totals", () => {
+    const stats = storeStats(catalog, {}, now);
+    expect(stats).toMatchObject({
+      total: 3,
+      spaces: 1,
+      favorites: 10,
+      reviews: 2,
+    });
+    expect(stats.weeks).toHaveLength(12);
+    expect(stats.weeks.slice(-3)).toEqual([
+      { date: "2025-12-22", count: 0, spaces: 0 },
+      { date: "2025-12-29", count: 1, spaces: 0 },
+      { date: "2026-01-05", count: 1, spaces: 1 },
+    ]);
+    expect(stats.favoritesRank.map((item) => item.name)).toEqual([
+      "Old",
+      "Sunday",
+    ]);
+    expect(stats.newest[0].name).toBe("Monday");
+  });
+
+  it("filters by current Spaces support before counting and selecting weeks", () => {
+    const stats = storeStats(
+      catalog,
+      { has: "spaces", week: "2025-12-29" },
+      now,
+    );
+    expect(stats).toMatchObject({
+      total: 1,
+      spaces: 1,
+      reviews: 2,
+      favorites: 0,
+      selected: { count: 0 },
+      newest: [],
+      favoritesRank: [],
+    });
+  });
+
+  it("limits both rankings to the selected cohort without changing the chart", () => {
+    const stats = storeStats(catalog, { week: "2025-12-29" }, now);
+    expect(stats.newest.map((item) => item.name)).toEqual(["Sunday"]);
+    expect(stats.favoritesRank).toEqual(stats.newest);
+    expect(stats.weeks.at(-1)?.count).toBe(1);
+  });
+
+  it("ignores expired weeks and limits the response to summary rows", () => {
+    const stats = storeStats(
+      Array.from({ length: 12 }, (_, i) =>
+        listing({ name: String(i), favoriteCount: i }),
+      ),
+      { week: "2020-01-06" },
+      now,
+    );
+    expect(stats.selected).toBeUndefined();
+    expect(stats.newest).toHaveLength(8);
+    expect(stats.favoritesRank).toHaveLength(8);
+    expect(stats.newest[0]).not.toHaveProperty("searchText");
   });
 });

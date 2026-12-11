@@ -180,6 +180,7 @@ import {
   sanitizeListingTagline,
 } from "../../lib/listing-copy";
 import { buildFallbackOgImageUrl } from "../../lib/og-meta";
+import { storeStats, validateStatsSearch } from "../../lib/store-stats";
 import { dbMiddleware } from "./db-middleware";
 
 /** Columns only on legacy `directory_listings`; absent on `store_listings` — selected as null for UI types. */
@@ -3002,6 +3003,17 @@ const getBrowsePage = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const listings = await getCachedBrowseListings(context);
     return queryBrowseListings(
+      listings.filter((listing) => !isProtocolListing(listing)),
+      data,
+    );
+  });
+
+const getStoreStats = createServerFn({ method: "GET" })
+  .middleware([dbMiddleware])
+  .inputValidator(validateStatsSearch)
+  .handler(async ({ data, context }) => {
+    const listings = await getCachedBrowseListings(context);
+    return storeStats(
       listings.filter((listing) => !isProtocolListing(listing)),
       data,
     );
@@ -8754,6 +8766,7 @@ export const directoryListingApi = {
   getLexiconCompatibleAppsPage,
   getLexiconCompatibleAppsPageQueryOptions,
   getBrowsePageQueryOptions,
+  getStoreStats,
   getDirectoryListingDetail,
   getDirectoryListingDetailQueryOptions,
   getDirectoryListingDetailBySlug,

@@ -30,6 +30,7 @@ const FOOTER_LINK_GROUPS = [
     title: "at-store",
     links: [
       { href: "/about", label: "About" },
+      { href: "/stats", label: "Stats" },
       { href: "/", label: "Home" },
     ],
   },
