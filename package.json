@@ -25,6 +25,7 @@
     "listing:web-apps-sync": "tsx -r dotenv/config scripts/sync-listing-web-apps.ts",
     "listing:page-snapshots-refresh": "tsx -r dotenv/config scripts/refresh-listing-page-snapshots.ts",
     "listing:prune-replaced-account-mentions": "tsx -r dotenv/config scripts/prune-replaced-product-account-mentions.ts",
+    "listing:prune-shared-host-url-mentions": "tsx -r dotenv/config scripts/prune-shared-host-url-mentions.ts",
     "listing:oauth-lexicon-keys-backfill": "tsx -r dotenv/config scripts/backfill-oauth-lexicon-keys.ts",
     "listing:oauth-discover-metadata": "tsx -r dotenv/config scripts/discover-listing-oauth-metadata.ts",
     "generate:listing-images": "tsx -r dotenv/config scripts/generate-listing-images.ts",

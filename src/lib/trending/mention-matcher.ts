@@ -25,10 +25,67 @@ export type ListingMentionIndex = {
   listings: Array<ListingMentionIndexRow>;
 };
 
+/**
+ * App stores and code hosts that list many unrelated products. A listing on one
+ * of these only matches posts linking to the same item, never the whole host.
+ */
 const SHARED_HOSTS_REQUIRING_EXACT_URL_MATCH = new Set([
   "github.com",
   "apps.apple.com",
+  "testflight.apple.com",
+  "play.google.com",
+  "chromewebstore.google.com",
+  "chrome.google.com",
+  "microsoftedge.microsoft.com",
+  "addons.mozilla.org",
+  "store.steampowered.com",
+  "steamcommunity.com",
 ]);
+
+/**
+ * Store-specific item identity, so links that differ only in locale, slug or
+ * tracking parameters still match: e.g. `/us/app/name/id123` and `/gb/app/id123`.
+ */
+function storeItemKey(u: URL, host: string): string | null {
+  const path = u.pathname;
+  switch (host) {
+    case "apps.apple.com": {
+      const id = /\/id(\d+)/.exec(path)?.[1];
+      return id ? `apple:${id}` : null;
+    }
+    case "testflight.apple.com": {
+      const code = /^\/join\/([\w-]+)/i.exec(path)?.[1];
+      return code ? `testflight:${code.toLowerCase()}` : null;
+    }
+    case "play.google.com": {
+      const id = u.searchParams.get("id");
+      return path.startsWith("/store/apps/details") && id
+        ? `play:${id.toLowerCase()}`
+        : null;
+    }
+    case "chromewebstore.google.com":
+    case "chrome.google.com": {
+      const id = /(?:^|\/)([a-p]{32})(?:\/|$)/.exec(path)?.[1];
+      return id ? `chrome:${id}` : null;
+    }
+    case "microsoftedge.microsoft.com": {
+      const id = /(?:^|\/)([a-z]{32})(?:\/|$)/.exec(path)?.[1];
+      return id ? `edge:${id}` : null;
+    }
+    case "addons.mozilla.org": {
+      const slug = /\/addon\/([^/]+)/.exec(path)?.[1];
+      return slug ? `firefox:${decodeURIComponent(slug).toLowerCase()}` : null;
+    }
+    case "store.steampowered.com":
+    case "steamcommunity.com": {
+      const id = /^\/app\/(\d+)/.exec(path)?.[1];
+      return id ? `steam:${id}` : null;
+    }
+    default: {
+      return null;
+    }
+  }
+}
 
 const HOSTS_WITH_ROOT_LISTING_AND_PATH_LISTINGS = new Set(["tangled.org"]);
 
@@ -166,6 +223,12 @@ function shouldUseExactUrlMatchOnly(host: string): boolean {
   return SHARED_HOSTS_REQUIRING_EXACT_URL_MATCH.has(host);
 }
 
+/** Whether a listing URL sits on a shared host (app store, GitHub) that only matches exact items. */
+export function isOnSharedListingHost(url: string | null | undefined): boolean {
+  const host = url ? hostnameFromUrl(url) : null;
+  return host ? shouldUseExactUrlMatchOnly(host) : false;
+}
+
 function normalizedPathFromUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -195,8 +258,11 @@ function canonicalUrlForExactMatch(raw: string): string | null {
   try {
     const u = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
     u.hash = "";
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    const item = storeItemKey(u, host);
+    if (item) return item;
     const path = u.pathname.replace(/\/+$/, "") || "/";
-    return `${u.hostname.toLowerCase()}${path.toLowerCase()}`;
+    return `${host}${path.toLowerCase()}`;
   } catch {
     return null;
   }
@@ -435,6 +501,7 @@ export function matchPostToListings(input: {
       let hit = false;
       if (
         host &&
+        !shouldUseExactUrlMatchOnly(host) &&
         (textLower.includes(host) || allUrls.some((u) => u.includes(host)))
       ) {
         hit = true;
