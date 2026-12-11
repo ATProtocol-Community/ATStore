@@ -180,6 +180,7 @@ import {
   sanitizeListingTagline,
 } from "../../lib/listing-copy";
 import { buildFallbackOgImageUrl } from "../../lib/og-meta";
+import { storeStats, validateStatsSearch } from "../../lib/store-stats";
 import { dbMiddleware } from "./db-middleware";
 
 /** Columns only on legacy `directory_listings`; absent on `store_listings` — selected as null for UI types. */
@@ -2919,6 +2920,7 @@ async function loadBrowseListings(context: {
       favoriteCount: table.favoriteCount,
       createdAt: table.createdAt,
       updatedAt: table.updatedAt,
+      productAccountDid: table.productAccountDid,
       oauthLexiconKeys: probe.oauthLexiconKeys,
       supportsSpaces: sqlProbeRequestsSpaces(probe),
     })
@@ -2947,11 +2949,13 @@ async function loadBrowseListings(context: {
       reviewCount: card.reviewCount,
       favoriteCount: row.favoriteCount,
       productAccountHandle: card.productAccountHandle,
+      productAccountDid: row.productAccountDid,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       popularRank: index,
       dataNsids: [...new Set(dataNsids)],
       hasAtUri: Boolean(row.atUri?.trim()),
+      atUri: row.atUri?.trim() || null,
       hasSourceLink: linkTypes.has("source"),
       acceptsDonations: linkTypes.has("donate"),
       supportsSpaces: row.supportsSpaces === true,
@@ -3005,6 +3009,88 @@ const getBrowsePage = createServerFn({ method: "GET" })
       listings.filter((listing) => !isProtocolListing(listing)),
       data,
     );
+  });
+
+async function loadActivity(context: {
+  db: Database;
+  schema: typeof dbSchema;
+}) {
+  const {
+    storeListingReviews: r,
+    storeListingFavorites: f,
+    storeListingMentions: m,
+  } = context.schema;
+  const since = sql`now() - interval '105 weeks'`;
+  const day = (column: AnyPgColumn) =>
+    sql<string>`to_char(date_trunc(
+        case when ${column} >= date_trunc('hour', now(), 'UTC') - interval '336 hours' then 'hour' else 'day' end,
+        ${column} at time zone 'UTC'
+      ), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+  const inWindow = (column: AnyPgColumn) =>
+    sql`${column} between ${since} and now()`;
+  const byUrl = sql<boolean>`${m.matchType} = 'url'`;
+  const [favorites, reviews, mentions] = await Promise.all([
+    context.db
+      .select({
+        id: f.storeListingId,
+        day: day(f.favoriteCreatedAt),
+        count: count(),
+      })
+      .from(f)
+      .where(inWindow(f.favoriteCreatedAt))
+      .groupBy(f.storeListingId, day(f.favoriteCreatedAt)),
+    context.db
+      .select({
+        id: r.storeListingId,
+        day: day(r.reviewCreatedAt),
+        count: count(),
+      })
+      .from(r)
+      .where(inWindow(r.reviewCreatedAt))
+      .groupBy(r.storeListingId, day(r.reviewCreatedAt)),
+    context.db
+      .select({
+        id: m.storeListingId,
+        day: day(m.postCreatedAt),
+        byUrl,
+        count: count(),
+      })
+      .from(m)
+      .where(inWindow(m.postCreatedAt))
+      .groupBy(m.storeListingId, day(m.postCreatedAt), byUrl),
+  ]);
+  return { favorites, reviews, mentions };
+}
+
+// Share activity between the page and the JSON feed for the lifetime of the browse cache.
+const activityByCatalog = new WeakMap<
+  ReadonlyArray<BrowseListing>,
+  ReturnType<typeof loadActivity>
+>();
+
+export async function getStoreActivity(context: {
+  db: Database;
+  schema: typeof dbSchema;
+}) {
+  const catalog = await getCachedBrowseListings(context);
+  let activity = activityByCatalog.get(catalog);
+  if (!activity) {
+    activity = loadActivity(context);
+    activityByCatalog.set(catalog, activity);
+    activity.catch(() => activityByCatalog.delete(catalog));
+  }
+  return {
+    listings: catalog.filter((item) => !isProtocolListing(item)),
+    activity: await activity,
+  };
+}
+
+const getStoreStats = createServerFn({ method: "GET" })
+  .middleware([dbMiddleware])
+  .inputValidator(validateStatsSearch)
+  .handler(async ({ data, context }) => {
+    const { listings, activity } = await getStoreActivity(context);
+    return storeStats(listings, activity, data);
   });
 
 function getBrowsePageQueryOptions(search: BrowseSearch) {
@@ -8754,6 +8840,7 @@ export const directoryListingApi = {
   getLexiconCompatibleAppsPage,
   getLexiconCompatibleAppsPageQueryOptions,
   getBrowsePageQueryOptions,
+  getStoreStats,
   getDirectoryListingDetail,
   getDirectoryListingDetailQueryOptions,
   getDirectoryListingDetailBySlug,
