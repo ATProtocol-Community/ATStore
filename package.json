@@ -55,7 +55,8 @@
     "format": "pnpm exec oxfmt",
     "format:check": "pnpm exec oxfmt --check",
     "check": "pnpm exec oxfmt && pnpm exec oxlint . --fix",
-    "fix-stylex-keys": "eslint -c eslint.stylex-autofix.mjs --fix --no-inline-config src scripts"
+    "fix-stylex-keys": "eslint -c eslint.stylex-autofix.mjs --fix --no-inline-config src scripts",
+    "listing:backfill-mentions-from-search": "tsx -r dotenv/config scripts/backfill-mentions-from-search.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

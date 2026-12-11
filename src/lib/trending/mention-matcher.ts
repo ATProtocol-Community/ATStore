@@ -40,6 +40,13 @@ const SHARED_HOSTS_REQUIRING_EXACT_URL_MATCH = new Set([
   "addons.mozilla.org",
   "store.steampowered.com",
   "steamcommunity.com",
+  // Code hosts and link shorteners: the path is the item.
+  "gitlab.com",
+  "codeberg.org",
+  "onelink.to",
+  "linktr.ee",
+  // Placeholder URLs on unfinished listings.
+  "example.com",
 ]);
 
 /**
@@ -223,7 +230,7 @@ function shouldUseExactUrlMatchOnly(host: string): boolean {
   return SHARED_HOSTS_REQUIRING_EXACT_URL_MATCH.has(host);
 }
 
-/** Whether a listing URL sits on a shared host (app store, GitHub) that only matches exact items. */
+/** Whether a listing URL sits on a shared host (app store, code host, link shortener) that only matches exact items. */
 export function isOnSharedListingHost(url: string | null | undefined): boolean {
   const host = url ? hostnameFromUrl(url) : null;
   return host ? shouldUseExactUrlMatchOnly(host) : false;
