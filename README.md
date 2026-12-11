@@ -191,6 +191,20 @@ See `package.json` for the full list of `backfill:*`, DB, and consumer scripts.
 
 ---
 
+## Public app activity
+
+`GET /api/stats.json` returns JSON without a login. To find apps added in the past two weeks that gained mentions over the previous day, run this against a running server.
+
+```sh
+curl -fsS 'http://localhost:3000/api/stats.json?range=24h&maxAgeDays=14' |
+  jq '.apps[] | select(.delta.mentions > 0) | {name, uri, path, listedAt, current, previous, delta}'
+```
+
+- `maxAgeDays` defaults to 30 days since listing in the store. Use a positive integer up to 9999 or `all` for the whole browse catalog. Newly added apps with no activity are included.
+- `range` accepts `24h` (default) or `7d`. The feed compares complete hours, excluding the in-progress hour shown on the dashboard. UTC intervals include the start and exclude the end. The previous interval runs from `previousStart` to `start`, the current one from `start` to `end`.
+- Each app has counts for `mentions`, `favorites` and `reviews`. Each delta is current minus previous. Results sort by mention increase, then current mentions, then newest listing. Mentions count matched Bluesky posts per listing. Deletions can change past counts.
+- `uri` is the listing record when available. Resolve `path` against the store origin. The official account's `did` and `handle` can be null. `supportsSpaces` reflects current OAuth permissions.
+
 ## Project layout
 
 - `src/routes/` — TanStack Router file-based routes (`_admin-layout` / `_header-layout` segments)

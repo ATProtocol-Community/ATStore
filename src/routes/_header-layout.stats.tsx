@@ -717,6 +717,13 @@ function Stats() {
       <details {...stylex.props(styles.note)}>
         <summary>How these numbers are counted</summary>
         <p>
+          <a href="/api/stats.json" {...stylex.props(styles.link)}>
+            Download app activity as JSON
+          </a>{" "}
+          for listings added in the last 30 days. The feed compares the last 24
+          complete hours with the previous 24.
+        </p>
+        <p>
           Stats cover verified listings in Browse apps. New listings use their
           store creation date. Spaces uses current OAuth permissions, and open
           source uses the current source link. Both are current attributes of a

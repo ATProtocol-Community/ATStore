@@ -26,6 +26,7 @@ export interface BrowseListing {
   dataNsids: Array<string>;
   /** Has a published `fyi.atstore.listing.detail` record (required for XRPC results). */
   hasAtUri: boolean;
+  atUri?: string | null;
   hasSourceLink: boolean;
   acceptsDonations: boolean;
   /** OAuth client asks for ATProto Spaces (permissioned data) — `space:` scopes or bundles. */

@@ -56,6 +56,13 @@ export interface Activity {
   reviews: ReadonlyArray<DayCount>;
   mentions: ReadonlyArray<DayCount>;
 }
+export function includeEvent(item: BrowseListing, event: DayCount) {
+  return (
+    !event.byUrl ||
+    !shouldOmitUrlMentionsForBlueskyPlatformListing(item.categorySlugs)
+  );
+}
+
 const dayMs = 86_400_000;
 const totals = () => ({ listings: 0, favorites: 0, reviews: 0, mentions: 0 });
 const perPage = 8;
@@ -159,12 +166,7 @@ export function storeStats(
   for (const key of ["favorites", "reviews", "mentions"] as const) {
     for (const event of activity[key]) {
       const item = byId.get(event.id);
-      if (
-        !item ||
-        (event.byUrl &&
-          shouldOmitUrlMentionsForBlueskyPlatformListing(item.categorySlugs))
-      )
-        continue;
+      if (!item || !includeEvent(item, event)) continue;
       record(key, item, event.day, event.count);
     }
   }

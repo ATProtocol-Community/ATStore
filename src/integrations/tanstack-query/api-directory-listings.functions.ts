@@ -2955,6 +2955,7 @@ async function loadBrowseListings(context: {
       popularRank: index,
       dataNsids: [...new Set(dataNsids)],
       hasAtUri: Boolean(row.atUri?.trim()),
+      atUri: row.atUri?.trim() || null,
       hasSourceLink: linkTypes.has("source"),
       acceptsDonations: linkTypes.has("donate"),
       supportsSpaces: row.supportsSpaces === true,
@@ -3022,7 +3023,7 @@ async function loadActivity(context: {
   const since = sql`now() - interval '105 weeks'`;
   const day = (column: AnyPgColumn) =>
     sql<string>`to_char(date_trunc(
-        case when ${column} >= now() - interval '49 hours' then 'hour' else 'day' end,
+        case when ${column} >= date_trunc('hour', now(), 'UTC') - interval '336 hours' then 'hour' else 'day' end,
         ${column} at time zone 'UTC'
       ), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
   const inWindow = (column: AnyPgColumn) =>
@@ -3061,28 +3062,35 @@ async function loadActivity(context: {
   return { favorites, reviews, mentions };
 }
 
-// Share daily rollups across filters for the lifetime of the browse cache.
+// Share activity between the page and the JSON feed for the lifetime of the browse cache.
 const activityByCatalog = new WeakMap<
   ReadonlyArray<BrowseListing>,
   ReturnType<typeof loadActivity>
 >();
 
+export async function getStoreActivity(context: {
+  db: Database;
+  schema: typeof dbSchema;
+}) {
+  const catalog = await getCachedBrowseListings(context);
+  let activity = activityByCatalog.get(catalog);
+  if (!activity) {
+    activity = loadActivity(context);
+    activityByCatalog.set(catalog, activity);
+    activity.catch(() => activityByCatalog.delete(catalog));
+  }
+  return {
+    listings: catalog.filter((item) => !isProtocolListing(item)),
+    activity: await activity,
+  };
+}
+
 const getStoreStats = createServerFn({ method: "GET" })
   .middleware([dbMiddleware])
   .inputValidator(validateStatsSearch)
   .handler(async ({ data, context }) => {
-    const catalog = await getCachedBrowseListings(context);
-    let activity = activityByCatalog.get(catalog);
-    if (!activity) {
-      activity = loadActivity(context);
-      activityByCatalog.set(catalog, activity);
-      activity.catch(() => activityByCatalog.delete(catalog));
-    }
-    return storeStats(
-      catalog.filter((item) => !isProtocolListing(item)),
-      await activity,
-      data,
-    );
+    const { listings, activity } = await getStoreActivity(context);
+    return storeStats(listings, activity, data);
   });
 
 function getBrowsePageQueryOptions(search: BrowseSearch) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BrowseListing } from "./browse-listings";
 
+import { appActivity, parseActivityParams } from "./app-activity";
 import {
   buildBrowseFacets,
   getBrowseFilters,
@@ -289,6 +290,89 @@ describe("store stats", () => {
       { id: "private", day: "2026-01-05", count: 80 },
     ],
   };
+
+  it("ranks recent apps by mention growth across complete hours", () => {
+    const recent = {
+      ...sunday,
+      atUri: "at://did:plc:example/fyi.atstore.listing.detail/self",
+    };
+    const feed = appActivity(
+      [recent, monday, old],
+      {
+        ...activity,
+        mentions: [
+          ...activity.mentions,
+          { id: sunday.id, day: "2026-01-03T08:00:00Z", count: 10 },
+          { id: sunday.id, day: "2026-01-04T08:00:00Z", count: 11 },
+          { id: monday.id, day: "2026-01-03T07:59:59Z", count: 7 },
+          { id: monday.id, day: "2026-01-05T07:59:59Z", count: 4 },
+          { id: monday.id, day: "2026-01-05T08:00:00Z", count: 8 },
+        ],
+      },
+      { range: "24h", maxAgeDays: 30 },
+      new Date("2026-01-05T08:15:00Z"),
+    );
+    expect(feed.end).toBe(now.toISOString());
+    expect(feed.apps).toMatchObject([
+      {
+        name: "Monday",
+        supportsSpaces: true,
+        current: { mentions: 4, favorites: 1, reviews: 2 },
+        previous: { mentions: 0 },
+        delta: { mentions: 4, favorites: 1, reviews: 2 },
+      },
+      {
+        name: "Sunday",
+        uri: recent.atUri,
+        current: { mentions: 11 },
+        previous: { mentions: 10 },
+        delta: { mentions: 1 },
+      },
+    ]);
+    expect(feed.apps[0]).not.toHaveProperty("id");
+  });
+
+  it("includes quiet apps and applies the same URL match exclusions as the page", () => {
+    const sky = listing({ name: "Bluesky", categorySlugs: ["apps/bluesky"] });
+    const feed = appActivity(
+      [...catalog, sky],
+      {
+        ...activity,
+        mentions: [
+          ...activity.mentions,
+          { id: sky.id, day: "2026-01-04", count: 90, byUrl: true },
+        ],
+      },
+      { range: "7d", maxAgeDays: null },
+      now,
+    );
+    expect(feed.apps).toHaveLength(4);
+    expect(feed.apps[0].name).toBe("Old");
+    expect(feed.apps.find((a) => a.name === "Sunday")?.delta.favorites).toBe(
+      -3,
+    );
+    expect(feed.apps.find((a) => a.name === "Bluesky")?.current.mentions).toBe(
+      0,
+    );
+  });
+
+  it("validates the public feed range and listing age", () => {
+    const parse = (q: string) => parseActivityParams(new URLSearchParams(q));
+    expect(parse("")).toEqual({ range: "24h", maxAgeDays: 30 });
+    expect(parse("range=7d&maxAgeDays=all")).toEqual({
+      range: "7d",
+      maxAgeDays: null,
+    });
+    expect(parse("maxAgeDays=5")?.maxAgeDays).toBe(5);
+    for (const q of [
+      "range=1m",
+      "maxAgeDays=-1",
+      "maxAgeDays=0",
+      "maxAgeDays=1.5",
+      "maxAgeDays=Infinity",
+    ])
+      expect(parse(q)).toBeNull();
+  });
 
   it("splits weeks at Monday UTC and keeps older listings in catalog totals", () => {
     const stats = storeStats(
