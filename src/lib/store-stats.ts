@@ -123,10 +123,36 @@ export function storeStats(
   const byId = new Map(listings.map((item) => [item.id, item]));
   const rows = new Map<
     string,
-    { item: BrowseListing; count: number; total: number; trend: Array<number> }
+    {
+      item: BrowseListing;
+      count: number;
+      total: number;
+      prior: number;
+      trend: Array<number>;
+    }
   >();
   const current = totals();
   const previous = totals();
+  const active = {
+    listings: new Set<string>(),
+    favorites: new Set<string>(),
+    reviews: new Set<string>(),
+    mentions: new Set<string>(),
+  };
+  function rowFor(item: BrowseListing) {
+    let row = rows.get(item.id);
+    if (!row) {
+      row = {
+        item,
+        count: 0,
+        total: 0,
+        prior: 0,
+        trend: Array.from({ length: size }, () => 0),
+      };
+      rows.set(item.id, row);
+    }
+    return row;
+  }
 
   function record(
     key: Metric,
@@ -142,21 +168,14 @@ export function storeStats(
     if (index < 0) {
       bucket.previous[key] += count;
       previous[key] += count;
+      if (key === metric) rowFor(item).prior += count;
       return;
     }
     bucket.current[key] += count;
     current[key] += count;
+    active[key].add(item.id);
     if (key !== metric) return;
-    let row = rows.get(item.id);
-    if (!row) {
-      row = {
-        item,
-        count: 0,
-        total: 0,
-        trend: Array.from({ length: size }, () => 0),
-      };
-      rows.set(item.id, row);
-    }
+    const row = rowFor(item);
     row.trend[index] += count;
     row.total += count;
     if (!selected || selected === bucket) row.count += count;
@@ -174,6 +193,7 @@ export function storeStats(
     metric === "listings"
       ? []
       : [...rows.values()]
+          .filter((row) => row.total > 0)
           .toSorted(
             (a, b) =>
               b.total - a.total ||
@@ -214,6 +234,38 @@ export function storeStats(
       favorites: item.favoriteCount,
       reviews: item.reviewCount,
     }));
+  // Apps whose activity grew the most against the previous period.
+  const movers =
+    metric === "listings"
+      ? []
+      : [...rows.values()]
+          .filter((row) => row.total > row.prior)
+          .toSorted(
+            (a, b) =>
+              b.total - b.prior - (a.total - a.prior) ||
+              b.total - a.total ||
+              a.item.id.localeCompare(b.item.id),
+          )
+          .slice(0, 5)
+          .map(({ item, total, prior }) => ({
+            name: item.name,
+            slug: item.slug,
+            iconUrl: item.iconUrl,
+            current: total,
+            previous: prior,
+          }));
+  const rated = listings.filter((item) => item.rating !== null);
+  const engagement = {
+    rated: rated.length,
+    averageRating:
+      rated.length > 0
+        ? rated.reduce((sum, item) => sum + (item.rating ?? 0), 0) /
+          rated.length
+        : null,
+    reviewed: listings.filter((item) => item.reviewCount > 0).length,
+    favorited: listings.filter((item) => item.favoriteCount > 0).length,
+    official: listings.filter((item) => item.productAccountHandle).length,
+  };
   const { tags, data, extras } = buildBrowseFacets(
     listings,
     getBrowseFilters({}),
@@ -228,6 +280,15 @@ export function storeStats(
     buckets,
     current,
     previous,
+    /** Distinct listings with activity of each kind in the current window. */
+    reach: {
+      listings: active.listings.size,
+      favorites: active.favorites.size,
+      reviews: active.reviews.size,
+      mentions: active.mentions.size,
+    },
+    movers,
+    engagement,
     selected: selected?.date,
     leaders,
     series,

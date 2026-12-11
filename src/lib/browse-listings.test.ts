@@ -483,6 +483,54 @@ describe("store stats", () => {
     expect(stats.leaders.map((item) => item.name)).toEqual(["Monday"]);
     expect(stats.current.favorites).toBe(6);
   });
+  it("ranks rising apps by their gain over the previous period", () => {
+    const stats = storeStats(
+      catalog,
+      {
+        ...activity,
+        favorites: [
+          ...activity.favorites,
+          { id: old.id, day: "2025-12-28", count: 1 },
+        ],
+      },
+      { range: "7d", metric: "favorites" },
+      now,
+    );
+    // Old: 1 → 2, Monday: 0 → 1, Sunday: 3 → 0 (falling, so excluded).
+    expect(stats.movers).toEqual([
+      expect.objectContaining({ name: "Old", current: 2, previous: 1 }),
+      expect.objectContaining({ name: "Monday", current: 1, previous: 0 }),
+    ]);
+    expect(stats.reach).toMatchObject({ favorites: 2, reviews: 1 });
+    // Apps with only prior activity stay out of the rankings and chart.
+    expect(stats.leaders.map((row) => row.name)).not.toContain("Sunday");
+    expect(stats.series.map((row) => row.name)).not.toContain("Sunday");
+    expect(
+      storeStats(catalog, activity, { metric: "listings" }, now).movers,
+    ).toEqual([]);
+  });
+  it("summarizes catalog engagement across all listings", () => {
+    const stats = storeStats(
+      [
+        { ...sunday, rating: 4 },
+        { ...monday, rating: 5, productAccountHandle: "monday.example" },
+        old,
+      ],
+      activity,
+      {},
+      now,
+    );
+    expect(stats.engagement).toEqual({
+      rated: 2,
+      averageRating: 4.5,
+      reviewed: 1,
+      favorited: 2,
+      official: 1,
+    });
+    expect(storeStats([], activity, {}, now).engagement.averageRating).toBe(
+      null,
+    );
+  });
   it("excludes URL-only matches for the Bluesky platform", () => {
     const item = listing({ name: "Bluesky", categorySlugs: ["apps/bluesky"] });
     const hits = { id: item.id, day: "2026-01-05", count: 2 };
