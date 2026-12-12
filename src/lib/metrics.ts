@@ -22,7 +22,7 @@ const MAX_RETRY_DELAY_MS = 5 * 60_000;
 const MAX_FIELD_LENGTH = 1024;
 
 export interface MetricsConfig {
-  /** Base URL of the node, or of another domain that points at it. */
+  /** Base URL of the node, on the domain the token belongs to. */
   url: string;
   /** Public, write-only client token. */
   token: string;
