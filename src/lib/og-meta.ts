@@ -13,8 +13,12 @@ type OgMetaInput = {
 
 const DEFAULT_OG_WIDTH = "1200";
 const DEFAULT_OG_HEIGHT = "630";
-const SITE_ORIGIN =
-  process.env.BETTER_AUTH_URL?.trim().replace(/\/+$/, "") ?? "";
+// Production only sets ATPROTO_BASE_URL, so relying on BETTER_AUTH_URL alone left og:image relative.
+const SITE_ORIGIN = (
+  process.env.BETTER_AUTH_URL?.trim() ||
+  process.env.ATPROTO_BASE_URL?.trim() ||
+  ""
+).replace(/\/+$/, "");
 
 function truncate(value: string, maxLength: number) {
   if (value.length <= maxLength) {
@@ -80,6 +84,19 @@ export function buildListingReviewOgImageUrl(input: {
   params.set("listingId", input.listingId);
   params.set("reviewId", input.reviewId);
   return `/og/review?${params.toString()}`;
+}
+
+/** Stats chart card (`/og/stats`) for the range and metric being shared. */
+export function buildStatsOgImageUrl(
+  input: { range?: string; metric?: string } | undefined,
+) {
+  const params = new URLSearchParams();
+  if (input?.range && input.range !== "30d") params.set("range", input.range);
+  if (input?.metric && input.metric !== "mentions") {
+    params.set("metric", input.metric);
+  }
+  const query = params.toString();
+  return query ? `/og/stats?${query}` : "/og/stats";
 }
 
 /**

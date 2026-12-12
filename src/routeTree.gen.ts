@@ -17,6 +17,7 @@ import { Route as OgIndexRouteImport } from './routes/og.index'
 import { Route as HeaderLayoutIndexRouteImport } from './routes/_header-layout.index'
 import { Route as XrpcNsidRouteImport } from './routes/xrpc.$nsid'
 import { Route as OgTagRouteImport } from './routes/og.tag'
+import { Route as OgStatsRouteImport } from './routes/og.stats'
 import { Route as OgReviewRouteImport } from './routes/og.review'
 import { Route as OgProfileRouteImport } from './routes/og.profile'
 import { Route as ApiStatsDotjsonRouteImport } from './routes/api.stats[.]json'
@@ -102,6 +103,11 @@ const XrpcNsidRoute = XrpcNsidRouteImport.update({
 const OgTagRoute = OgTagRouteImport.update({
   id: '/og/tag',
   path: '/og/tag',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OgStatsRoute = OgStatsRouteImport.update({
+  id: '/og/stats',
+  path: '/og/stats',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OgReviewRoute = OgReviewRouteImport.update({
@@ -382,6 +388,7 @@ export interface FileRoutesByFullPath {
   '/api/stats.json': typeof ApiStatsDotjsonRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
+  '/og/stats': typeof OgStatsRoute
   '/og/tag': typeof OgTagRoute
   '/xrpc/$nsid': typeof XrpcNsidRoute
   '/og/': typeof OgIndexRoute
@@ -437,6 +444,7 @@ export interface FileRoutesByTo {
   '/api/stats.json': typeof ApiStatsDotjsonRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
+  '/og/stats': typeof OgStatsRoute
   '/og/tag': typeof OgTagRoute
   '/xrpc/$nsid': typeof XrpcNsidRoute
   '/og': typeof OgIndexRoute
@@ -493,6 +501,7 @@ export interface FileRoutesById {
   '/api/stats.json': typeof ApiStatsDotjsonRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
+  '/og/stats': typeof OgStatsRoute
   '/og/tag': typeof OgTagRoute
   '/xrpc/$nsid': typeof XrpcNsidRoute
   '/_header-layout/': typeof HeaderLayoutIndexRoute
@@ -551,6 +560,7 @@ export interface FileRouteTypes {
     | '/api/stats.json'
     | '/og/profile'
     | '/og/review'
+    | '/og/stats'
     | '/og/tag'
     | '/xrpc/$nsid'
     | '/og/'
@@ -606,6 +616,7 @@ export interface FileRouteTypes {
     | '/api/stats.json'
     | '/og/profile'
     | '/og/review'
+    | '/og/stats'
     | '/og/tag'
     | '/xrpc/$nsid'
     | '/og'
@@ -661,6 +672,7 @@ export interface FileRouteTypes {
     | '/api/stats.json'
     | '/og/profile'
     | '/og/review'
+    | '/og/stats'
     | '/og/tag'
     | '/xrpc/$nsid'
     | '/_header-layout/'
@@ -714,6 +726,7 @@ export interface RootRouteChildren {
   ApiStatsDotjsonRoute: typeof ApiStatsDotjsonRoute
   OgProfileRoute: typeof OgProfileRoute
   OgReviewRoute: typeof OgReviewRoute
+  OgStatsRoute: typeof OgStatsRoute
   OgTagRoute: typeof OgTagRoute
   XrpcNsidRoute: typeof XrpcNsidRoute
   OgIndexRoute: typeof OgIndexRoute
@@ -780,6 +793,13 @@ declare module '@tanstack/react-router' {
       path: '/og/tag'
       fullPath: '/og/tag'
       preLoaderRoute: typeof OgTagRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/og/stats': {
+      id: '/og/stats'
+      path: '/og/stats'
+      fullPath: '/og/stats'
+      preLoaderRoute: typeof OgStatsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/og/review': {
@@ -1263,6 +1283,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiStatsDotjsonRoute: ApiStatsDotjsonRoute,
   OgProfileRoute: OgProfileRoute,
   OgReviewRoute: OgReviewRoute,
+  OgStatsRoute: OgStatsRoute,
   OgTagRoute: OgTagRoute,
   XrpcNsidRoute: XrpcNsidRoute,
   OgIndexRoute: OgIndexRoute,
