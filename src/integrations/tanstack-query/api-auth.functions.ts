@@ -31,12 +31,16 @@ async function shouldRequestCommunityScopes(
   redirectTarget: string,
 ): Promise<boolean> {
   if (!communityAppRecordsEnabled()) return false;
-  if (isListingOwnerPath(redirectTarget)) return true;
   try {
     const did = isDid(identifier)
       ? identifier
       : await resolveBlueskyHandleToDid(identifier);
-    if (!did) return false;
+    if (!did) return isListingOwnerPath(redirectTarget);
+    // The store's listings are published by `listing:community-sync`, never by signing in.
+    const { isStoreAccount } =
+      await import("#/lib/atproto/community-owner-conversion");
+    if (await isStoreAccount(did)) return false;
+    if (isListingOwnerPath(redirectTarget)) return true;
     const [{ db }, schema, { countEligibleProductClaimsForDid }] =
       await Promise.all([
         import("#/db/index.server"),
