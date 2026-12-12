@@ -39,7 +39,13 @@ const MENTION_SOURCE =
   "app.bsky.feed.post:facets[app.bsky.richtext.facet].features[app.bsky.richtext.facet#mention].did";
 const USER_AGENT = "atstore-mention-backfill";
 const TID_CHARS = "234567abcdefghijklmnopqrstuvwxyz";
-const MAX_PAGES_PER_TERM = 30;
+/**
+ * Unauthenticated search only serves the first page (a cursor gets 403), so a
+ * busy term is covered by splitting its window in half whenever a window comes
+ * back full, down to this size, within a per-term request budget.
+ */
+const MIN_WINDOW_MS = 30 * 60 * 1000;
+const MAX_REQUESTS_PER_TERM = 64;
 const CONCURRENCY = 4;
 
 type SearchPost = {
@@ -130,12 +136,10 @@ async function fetchPage(params: URLSearchParams) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const res = await fetch(`${SEARCH_URL}?${params}`);
     if (res.ok) {
-      return (await res.json()) as {
-        posts: Array<SearchPost>;
-        cursor?: string;
-      };
+      return (await res.json()) as { posts: Array<SearchPost> };
     }
-    if (res.status === 400) return null;
+    // 400: query rejected; 403: not allowed unauthenticated. Neither is transient.
+    if (res.status === 400 || res.status === 403) return null;
     await sleep(5000 * 3 ** attempt);
   }
   throw new Error(`search failed for ${params.get("q")}`);
@@ -147,21 +151,28 @@ async function searchTerm(
   until: string,
   into: Map<string, SearchPost>,
 ) {
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_PAGES_PER_TERM; page++) {
-    const params = new URLSearchParams({
-      q,
-      since,
-      until,
-      limit: "100",
-      sort: "latest",
-    });
-    if (cursor) params.set("cursor", cursor);
-    const data = await fetchPage(params);
+  const windows: Array<[number, number]> = [
+    [Date.parse(since), Date.parse(until)],
+  ];
+  for (let requests = 0; requests < MAX_REQUESTS_PER_TERM; requests++) {
+    const window = windows.shift();
+    if (!window) return;
+    const [start, end] = window;
+    const data = await fetchPage(
+      new URLSearchParams({
+        q,
+        since: new Date(start).toISOString(),
+        until: new Date(end).toISOString(),
+        limit: "100",
+        sort: "latest",
+      }),
+    );
     if (!data) return;
     for (const post of data.posts) into.set(post.uri, post);
-    if (!data.cursor || data.posts.length === 0) return;
-    cursor = data.cursor;
+    if (data.posts.length >= 100 && end - start > MIN_WINDOW_MS) {
+      const middle = Math.floor((start + end) / 2);
+      windows.push([start, middle], [middle, end]);
+    }
   }
 }
 
