@@ -33,7 +33,6 @@
  *   TAP_VERBOSE=1                # log ignored fyi.atstore.* collections, extra record fields
  */
 import "dotenv/config";
-
 import type { IdentityEvent, RecordEvent } from "@atproto/tap";
 import type { z } from "zod";
 
@@ -117,6 +116,7 @@ import {
   tryParseStandardPublicationRecord,
   upsertStandardPublicationFromTap,
 } from "#/lib/atproto/tap-standard-publication-sync";
+import { spawn } from "node:child_process";
 
 import type { Database } from "../src/db/index.server";
 
@@ -1032,6 +1032,8 @@ async function main() {
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
 
+  scheduleDailyCommunityJobs();
+
   console.log(
     `[tap] config: url=${url} ingestCollections=${[...ingestCollections].join(", ")} trustedPublishers=${trusted.size} verbose=${isVerbose()}`,
   );
@@ -1042,6 +1044,70 @@ async function main() {
     `[tap] WebSocket channel starting (blocking) — you should see [record] lines as repos update…`,
   );
   await channel.start();
+}
+
+/** UTC hour the daily community jobs run at. */
+const COMMUNITY_JOBS_HOUR_UTC = 9;
+
+/** Run a package script as a child process, so a crash in it can't take the consumer down. */
+function runPackageScript(args: Array<string>): Promise<number | null> {
+  return new Promise((resolve) => {
+    const child = spawn("pnpm", ["-s", ...args], {
+      env: process.env,
+      stdio: "inherit",
+    });
+    child.on("error", (error) => {
+      console.error(`[tap] could not start pnpm ${args.join(" ")}`, error);
+      resolve(null);
+    });
+    child.on("exit", (code) => resolve(code));
+  });
+}
+
+/**
+ * Once a day: find apps that started publishing community.lexicon.app records (Tap only follows
+ * repos with an fyi.atstore.profile, so it never sees them otherwise; discovery queues them and
+ * registers their repos with Tap), then remove store records whose owners now publish their own.
+ * The cleanup needs the store's login and is skipped without it.
+ */
+function scheduleDailyCommunityJobs() {
+  if (process.env.COMMUNITY_DAILY_JOBS === "0") return;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const discover = await runPackageScript(["listing:community-discover"]);
+      console.log(`[tap] daily community discovery exited ${discover}`);
+      if (
+        process.env.ATSTORE_IDENTIFIER?.trim() &&
+        process.env.ATSTORE_APP_PASSWORD?.trim()
+      ) {
+        const clean = await runPackageScript([
+          "listing:community-sync",
+          "--clean-only",
+          "--write",
+        ]);
+        console.log(`[tap] daily store record cleanup exited ${clean}`);
+      } else {
+        console.log(
+          "[tap] skipping store record cleanup — ATSTORE_IDENTIFIER / ATSTORE_APP_PASSWORD not set",
+        );
+      }
+    } finally {
+      running = false;
+    }
+  };
+  const next = new Date();
+  next.setUTCHours(COMMUNITY_JOBS_HOUR_UTC, 0, 0, 0);
+  if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1);
+  console.log(
+    `[tap] daily community jobs scheduled; next run ${next.toISOString()}`,
+  );
+  setTimeout(() => {
+    void run();
+    setInterval(() => void run(), 24 * 60 * 60 * 1000);
+  }, next.getTime() - Date.now());
 }
 
 main().catch((error) => {
