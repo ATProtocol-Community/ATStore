@@ -80,7 +80,7 @@ Listings of owners who haven't signed in stay in the old format.
 - [x] Owner conversion at sign-in
 - [ ] Alt text fields in the listing form; "make this my official profile"
 - [ ] Switch the API and docs to community URIs; then freeze `listing.detail`
-- [ ] Queue unlisted apps that publish a community profile
+- [x] Queue unlisted apps that publish a community profile or entry (`pnpm listing:community-discover`, daily)
 
 Out of scope: reviews and favorites. The community ratings lexicon is still a draft.
 

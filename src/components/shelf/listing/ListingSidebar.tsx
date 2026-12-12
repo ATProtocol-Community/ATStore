@@ -18,6 +18,7 @@ import {
   formatAppTagLabel,
   getAppTagLinkOptions,
 } from "../../../lib/app-tag-metadata";
+import { isCommunityOnlyListing } from "../../../lib/community-listing";
 import { isGameOnlyListing } from "../../../lib/game-listing";
 import { summarizeListingSpaces } from "../../../lib/oauth-space-scopes";
 import { FundingPopoverChip } from "../../funding-popover-chip";
@@ -331,7 +332,9 @@ function ProvenanceCard({
       <p {...stylex.props(styles.provText)}>
         {isGameOnly
           ? "This listing comes from the developer's record on atmosphere.games, so updates come straight from them."
-          : "This listing is a record in the developer's own repo, so updates come straight from them."}
+          : isCommunityOnlyListing(listing)
+            ? "This listing comes from the developer's own app record, so updates come straight from them."
+            : "This listing is a record in the developer's own repo, so updates come straight from them."}
       </p>
       {uri ? <div {...stylex.props(styles.uri)}>{uri}</div> : null}
     </div>

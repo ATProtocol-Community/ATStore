@@ -87,6 +87,7 @@ import {
   resolveBlueskyHandleToDid,
 } from "#/lib/bluesky-public-profile";
 import { bskyAppPostUrlFromAtUri } from "#/lib/bsky-app-urls";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { resolveGermDmHrefFromRecordJson } from "#/lib/germ-network-dm";
 import {
   httpsListingImageUrlOrNull,
@@ -7122,6 +7123,11 @@ const offerProductListingTransfer = createServerFn({ method: "POST" })
         "Game listings mirror an atmosphere.games record; transfer that record instead.",
       );
     }
+    if (isCommunityOnlyListing(full)) {
+      throw new Error(
+        "This listing mirrors the app's own community.lexicon.app record, so it can't be transferred here.",
+      );
+    }
     if (isBrowseableProtocolRow({ categorySlugs: full.categorySlugs ?? [] })) {
       throw new Error("Protocol directory listings can't be transferred.");
     }
@@ -7358,6 +7364,7 @@ const getMyProductListings = createServerFn({ method: "GET" })
       /** Game-only rows mirror an atmosphere.games record and can't be transferred here. */
       canTransfer:
         !(row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) &&
+        !isCommunityOnlyListing(row) &&
         row.verificationStatus !== "rejected",
       pendingTransfer: row.transferOfferedToDid
         ? {

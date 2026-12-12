@@ -18,6 +18,7 @@ import { z } from "zod";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
 import { user } from "../integrations/tanstack-query/api-user.functions";
 import { blobToBase64 } from "../lib/blob-to-base64";
+import { isCommunityOnlyListing } from "../lib/community-listing";
 import { getDirectoryListingSlug } from "../lib/directory-listing-slugs";
 import { isGameOnlyListing } from "../lib/game-listing";
 import { buildRouteOgMeta } from "../lib/og-meta";
@@ -94,7 +95,11 @@ export const Route = createFileRoute(
     );
 
     // Game-only listings mirror the developer's atmosphere.games record and are edited there.
-    if (!access.canEdit || isGameOnlyListing(listing)) {
+    if (
+      !access.canEdit ||
+      isGameOnlyListing(listing) ||
+      isCommunityOnlyListing(listing)
+    ) {
       throw redirect({
         to: "/products/$productId",
         params: { productId: productSlug },
