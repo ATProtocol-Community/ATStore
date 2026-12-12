@@ -29,18 +29,20 @@ import {
 } from "../design-system/theme/typography.stylex";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
 import { fetchBlueskyPublicProfilesBatch } from "../lib/bluesky-public-profile";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, buildStatsOgImageUrl } from "../lib/og-meta";
 import { periods, validateStatsSearch } from "../lib/store-stats";
 
 export const Route = createFileRoute("/_header-layout/stats")({
   validateSearch: validateStatsSearch,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => directoryListingApi.getStoreStats({ data: deps }),
-  head: () =>
+  head: ({ loaderData }) =>
     buildRouteOgMeta({
       title: "Store stats | at-store",
       description:
         "Explore new apps, favorites, reviews and Bluesky mentions over time across the store.",
+      image: buildStatsOgImageUrl(loaderData),
+      imageAlt: "Chart of store activity with the busiest apps",
     }),
   component: Stats,
 });
