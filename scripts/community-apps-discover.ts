@@ -4,7 +4,7 @@
  * same code as Tap ingest: updates for converted listings, and apps AT Store doesn't list yet go
  * into the admin approval queue. Also registers those repos with Tap, which otherwise only follows
  * repos with an `fyi.atstore.profile`, so their later edits stream in. Safe to repeat; run daily
- * to pick up apps that started publishing since.
+ * to pick up apps that started publishing since; Tap Sync runs it every day at 09:00 UTC.
  *
  *   pnpm listing:community-discover
  *
