@@ -12,7 +12,11 @@ import {
   shrinkImage,
 } from "#/lib/atproto/community-listing-records";
 import { chooseOwnerCommunityFormat } from "#/lib/atproto/community-owner-conversion";
-import { communityAppToListingFields } from "#/lib/atproto/tap-community-sync";
+import {
+  communityAppToListingFields,
+  findListingForCommunityApp,
+} from "#/lib/atproto/tap-community-sync";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("#/lib/bluesky-public-profile", () => ({
@@ -256,5 +260,68 @@ describe("communityAppToListingFields", () => {
     );
     expect(fields).not.toHaveProperty("iconUrl");
     expect(fields).not.toHaveProperty("externalUrl");
+  });
+});
+
+describe("findListingForCommunityApp", () => {
+  const rows = [
+    {
+      slug: "airglow",
+      sourceUrl: "https://airglow.run",
+      externalUrl: "https://www.airglow.run/",
+      repoDid: "did:plc:store",
+      productAccountDid: "did:plc:airglow",
+    },
+  ];
+  const find = (app: { did: string; isProfile: boolean; url: string }) =>
+    findListingForCommunityApp(rows, app)?.slug;
+
+  it("matches the same website however it's written", () => {
+    expect(
+      find({ did: "did:plc:x", isProfile: false, url: "http://airglow.run" }),
+    ).toBe("airglow");
+  });
+
+  it("matches a profile from or about the listing's account", () => {
+    expect(
+      find({
+        did: "did:plc:airglow",
+        isProfile: true,
+        url: "https://new.example",
+      }),
+    ).toBe("airglow");
+    expect(
+      find({
+        did: "did:plc:airglow",
+        isProfile: false,
+        url: "https://new.example",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("leaves other apps unmatched", () => {
+    expect(
+      find({
+        did: "did:plc:x",
+        isProfile: true,
+        url: "https://airglow.run/other",
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("isCommunityOnlyListing", () => {
+  it("is true only for listings built from a community record", () => {
+    expect(
+      isCommunityOnlyListing({
+        atUri: `at://${DID}/community.lexicon.app.profile/self`,
+      }),
+    ).toBe(true);
+    expect(
+      isCommunityOnlyListing({
+        atUri: `at://${DID}/fyi.atstore.listing.detail/3abc`,
+      }),
+    ).toBe(false);
+    expect(isCommunityOnlyListing({ atUri: null })).toBe(false);
   });
 });

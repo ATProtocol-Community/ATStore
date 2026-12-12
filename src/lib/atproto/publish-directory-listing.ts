@@ -34,6 +34,7 @@ import {
   getRepoRecord,
   putListingDetailRecord,
 } from "#/lib/atproto/repo-records";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 
 export async function createAtstorePublishClient(): Promise<{
   client: Client;
@@ -88,6 +89,11 @@ function mergeListingRow(
  * `fyi.atstore.listing.detail` to republish. Edits belong in the developer's define record.
  */
 function assertNotGameOnlyListing(row: StoreListing) {
+  if (isCommunityOnlyListing(row)) {
+    throw new Error(
+      "This listing comes from the app's own community.lexicon.app record. Edit it there.",
+    );
+  }
   if (row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) {
     throw new Error(
       "This game is published from its games.atmosphere.define record (atmosphere.games). Edit it there.",

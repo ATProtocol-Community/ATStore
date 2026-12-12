@@ -17,6 +17,7 @@
     "listing:publish-store": "tsx -r dotenv/config scripts/publish-store-listing-to-atproto.ts",
     "listing:rehydrate-from-at-uri": "tsx -r dotenv/config scripts/rehydrate-store-listing-from-at-uri.ts",
     "listing:community-sync": "tsx -r dotenv/config scripts/community-records-sync.ts",
+    "listing:community-discover": "tsx -r dotenv/config scripts/community-apps-discover.ts",
     "listing:backfill-atstore": "tsx -r dotenv/config scripts/atstore-listings-backfill.ts",
     "listing:restore-from-backup-db": "tsx -r dotenv/config scripts/restore-store-listing-from-backup-db.ts",
     "oauth:detect-scopes": "tsx scripts/detect-listing-oauth-scopes.ts",

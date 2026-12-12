@@ -53,6 +53,7 @@ import {
   formatAppTagLabel,
   getAppTagLinkOptions,
 } from "../lib/app-tag-metadata";
+import { isCommunityOnlyListing } from "../lib/community-listing";
 import {
   getAppSegmentFromEcosystemRootCategoryId,
   getDirectoryCategoryOption,
@@ -502,7 +503,9 @@ function ProductPageEditActions({
 
   /** Game-only listings mirror the developer's atmosphere.games record; edits happen there. */
   const isGameOnly = isGameOnlyListing(listing);
-  const canEditHere = Boolean(editAccess?.canEdit) && !isGameOnly;
+  const isCommunityOnly = isCommunityOnlyListing(listing);
+  const canEditHere =
+    Boolean(editAccess?.canEdit) && !isGameOnly && !isCommunityOnly;
   /** No edit page for game-only listings, so admins moderate them from here. */
   const canRejectGame = isAdmin && isGameOnly;
 
@@ -536,6 +539,11 @@ function ProductPageEditActions({
       ) : null}
       {canRejectGame ? (
         <RejectGameDialog listingId={listing.id} listingName={listing.name} />
+      ) : null}
+      {editAccess?.canEdit && isCommunityOnly ? (
+        <span {...stylex.props(styles.editNote)}>
+          Edit this app where you published its community.lexicon.app record
+        </span>
       ) : null}
       {editAccess?.canEdit && isGameOnly ? (
         <span {...stylex.props(styles.editNote)}>
