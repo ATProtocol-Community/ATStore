@@ -16,6 +16,7 @@ import {
   shrinkListingBlobs,
 } from "#/lib/atproto/community-listing-records";
 import { COLLECTION, COMMUNITY_APP_NSID } from "#/lib/atproto/nsids";
+import { getAtstoreRepoDid } from "#/lib/atproto/publish-directory-listing";
 import {
   fetchListingDetailRecord,
   getRepoRecord,
@@ -33,6 +34,19 @@ function hostOf(url: string): string | null {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** Whether `did` is the store's own account. When we can't tell, assume it is. */
+export async function isStoreAccount(did: string): Promise<boolean> {
+  try {
+    return did === (await getAtstoreRepoDid());
+  } catch (error) {
+    console.warn(
+      "[community-records] could not look up the store account:",
+      error,
+    );
+    return true;
+  }
 }
 
 /**
@@ -168,6 +182,16 @@ export async function convertOwnedListings(
   /** Only this one. */
   listingId?: string,
 ): Promise<{ converted: number; failed: number }> {
+  /**
+   * The store's listings only go through `listing:community-sync`, which checks that their owners
+   * haven't moved them and holds unclear ones for review. Converting them here would skip that.
+   */
+  if (await isStoreAccount(did)) {
+    console.warn(
+      `[community-records] not converting the store account's listings at sign-in`,
+    );
+    return { converted: 0, failed: 0 };
+  }
   const t = schema.storeListings;
   const rows = await db
     .select({
