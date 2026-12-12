@@ -8,6 +8,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
+import { useEffect } from "react";
 
 import type {
   DirectoryListingCard,
@@ -61,6 +62,7 @@ import {
 import { getLegacyDirectoryListingId } from "../lib/directory-listing-slugs";
 import { ATMOSPHERE_GAMES_URL, isGameOnlyListing } from "../lib/game-listing";
 import { getDirectoryListingHeroImageAlt } from "../lib/listing-copy";
+import { listingMetricsFields, trackMetric } from "../lib/metrics";
 import { buildRouteOgMeta } from "../lib/og-meta";
 import { LISTING_HERO_TRANSITION } from "../lib/view-transitions";
 
@@ -301,7 +303,12 @@ function ProductPage() {
   const isGame = listing.listingType === "game";
 
   return (
-    <div {...stylex.props(styles.page)}>
+    <div
+      data-metrics-listing={listing.atUri ?? undefined}
+      data-metrics-product={listing.productAccountDid ?? undefined}
+      {...stylex.props(styles.page)}
+    >
+      <ListingViewMetric listing={listing} productSlug={productSlug} />
       <div {...stylex.props(styles.topRow)}>
         <ListingBreadcrumbs listing={listing} />
         <ProductPageEditActions listing={listing} productSlug={productSlug} />
@@ -405,6 +412,24 @@ function ProductPage() {
       />
     </div>
   );
+}
+
+function ListingViewMetric({
+  listing,
+  productSlug,
+}: {
+  listing: DirectoryListingDetail;
+  productSlug: string;
+}) {
+  const { atUri, productAccountDid } = listing;
+  useEffect(() => {
+    trackMetric("listing_view", {
+      // Listings without a record have no URI to tell them apart.
+      path: `/products/${productSlug}`,
+      ...listingMetricsFields({ atUri, productAccountDid }),
+    });
+  }, [atUri, productAccountDid, productSlug]);
+  return null;
 }
 
 /** Apps › ecosystem › category, Apps › first tag, or Games. */

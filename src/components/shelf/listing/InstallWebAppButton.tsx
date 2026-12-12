@@ -3,10 +3,12 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { Download } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
+import type { DirectoryListingDetail } from "../../../integrations/tanstack-query/api-directory-listings.functions";
 import type { InstallableWebApp } from "../../../lib/web-app-manifest";
 
 import { Button } from "../../../design-system/button";
 import { getHomeScreenSteps } from "../../../lib/ios-home-screen";
+import { listingMetricsFields, trackMetric } from "../../../lib/metrics";
 import { HomeScreenDialog } from "./HomeScreenDialog";
 
 /** Web Install API: on by default in Chrome and Edge 158+ on desktop. */
@@ -33,16 +35,17 @@ function useInstallMethod() {
  * can ask for it, with instructions on iPhone and iPad, and otherwise nothing.
  */
 export function InstallWebAppButton({
-  name,
+  listing,
   url,
   webApp,
   style,
 }: {
-  name: string;
+  listing: DirectoryListingDetail;
   url: string;
   webApp: InstallableWebApp;
   style?: StyleXStyles;
 }) {
+  const { name } = listing;
   const method = useInstallMethod();
   const [status, setStatus] = useState<"idle" | "pending" | "failed">("idle");
 
@@ -61,6 +64,10 @@ export function InstallWebAppButton({
         ...(webApp.manifestId ? { manifestId: webApp.manifestId } : {}),
       });
       setStatus("idle");
+      trackMetric("app_install", {
+        path: location.pathname,
+        ...listingMetricsFields(listing),
+      });
     } catch (error) {
       // AbortError: they closed the browser's prompt.
       const cancelled =
