@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
  * Recover listing mentions for a window the Jetstream watcher missed (Jetstream only replays about
- * a day). Searches public Bluesky post search for each listing's handle, hosts and name, runs every
- * post found through the normal mention matcher, and inserts the hits (existing rows are left
+ * a day). Collects candidate posts from two sources:
+ *   - microcosm Constellation backlinks for @-mentions of each listing's product account, and
+ *   - public Bluesky post search for each listing's hosts and name (Constellation only indexes
+ *     exact link targets, so it can't answer "any link on this domain"),
+ * runs every post through the normal mention matcher, and inserts the hits (existing rows are left
  * alone). Dry run by default.
  *
- *   pnpm listing:backfill-mentions-from-search -- --since 2026-11-29T23:00:00Z --until 2026-12-04T09:00:00Z
- *   pnpm listing:backfill-mentions-from-search -- --since … --until … --apply
+ *   pnpm listing:backfill-mentions -- --since 2026-11-29T23:00:00Z --until 2026-12-04T09:00:00Z
+ *   pnpm listing:backfill-mentions -- --since … --until … --apply
  */
 import "dotenv/config";
 import type { FacetSlice } from "#/lib/trending/mention-matcher";
@@ -29,6 +32,13 @@ import {
 import { recomputeListingTrending } from "#/lib/trending/recompute-listing-trending";
 
 const SEARCH_URL = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts";
+const GET_POSTS_URL = "https://api.bsky.app/xrpc/app.bsky.feed.getPosts";
+const BACKLINKS_URL =
+  "https://constellation.microcosm.blue/xrpc/blue.microcosm.links.getBacklinks";
+const MENTION_SOURCE =
+  "app.bsky.feed.post:facets[app.bsky.richtext.facet].features[app.bsky.richtext.facet#mention].did";
+const USER_AGENT = "atstore-mention-backfill";
+const TID_CHARS = "234567abcdefghijklmnopqrstuvwxyz";
 const MAX_PAGES_PER_TERM = 30;
 const CONCURRENCY = 4;
 
@@ -50,6 +60,71 @@ function arg(name: string): string | undefined {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Microseconds since epoch encoded in a TID record key, or null for non-TID keys. */
+function tidMicros(rkey: string): number | null {
+  if (!/^[2-7a-z]{13}$/.test(rkey)) return null;
+  let n = 0n;
+  for (const c of rkey) n = n * 32n + BigInt(TID_CHARS.indexOf(c));
+  return Number(n >> 10n);
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await fetch(url, { headers: { "user-agent": USER_AGENT } });
+    if (res.ok) return (await res.json()) as T;
+    await sleep(2000 * 3 ** attempt);
+  }
+  throw new Error(`request failed: ${url}`);
+}
+
+/** Post URIs that @-mention `did` within the window, newest first from Constellation. */
+async function mentionBacklinks(
+  did: string,
+  sinceUs: number,
+  untilUs: number,
+): Promise<Array<string>> {
+  const uris: Array<string> = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 500; page++) {
+    const params = new URLSearchParams({
+      subject: did,
+      source: MENTION_SOURCE,
+      limit: "100",
+    });
+    if (cursor) params.set("cursor", cursor);
+    const data = await getJson<{
+      records: Array<{ did: string; collection: string; rkey: string }>;
+      cursor?: string;
+    }>(`${BACKLINKS_URL}?${params}`);
+    let oldest = Number.POSITIVE_INFINITY;
+    for (const r of data.records) {
+      const t = tidMicros(r.rkey);
+      if (t === null) continue;
+      oldest = Math.min(oldest, t);
+      if (t >= sinceUs && t < untilUs) {
+        uris.push(`at://${r.did}/${r.collection}/${r.rkey}`);
+      }
+    }
+    if (!data.cursor || data.records.length === 0 || oldest < sinceUs) break;
+    cursor = data.cursor;
+  }
+  return uris;
+}
+
+async function hydratePosts(
+  uris: Array<string>,
+  into: Map<string, SearchPost>,
+) {
+  for (let i = 0; i < uris.length; i += 25) {
+    const params = new URLSearchParams();
+    for (const uri of uris.slice(i, i + 25)) params.append("uris", uri);
+    const data = await getJson<{ posts: Array<SearchPost> }>(
+      `${GET_POSTS_URL}?${params}`,
+    );
+    for (const post of data.posts) into.set(post.uri, post);
+  }
+}
 
 async function fetchPage(params: URLSearchParams) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -103,10 +178,39 @@ async function main() {
   try {
     const index = await loadListingMentionIndex(db, true);
 
+    const posts = new Map<string, SearchPost>();
+
+    const accountRows = await db
+      .select({ did: schema.storeListings.productAccountDid })
+      .from(schema.storeListings);
+    const accountDids = [
+      ...new Set(accountRows.flatMap((r) => (r.did ? [r.did] : []))),
+    ];
+    const sinceUs = Date.parse(since) * 1000;
+    const untilUs = Date.parse(until) * 1000;
+    const mentionUris = new Set<string>();
+    const didQueue = [...accountDids];
+    await Promise.all(
+      Array.from({ length: CONCURRENCY }, async () => {
+        for (let did = didQueue.shift(); did; did = didQueue.shift()) {
+          try {
+            for (const uri of await mentionBacklinks(did, sinceUs, untilUs)) {
+              mentionUris.add(uri);
+            }
+          } catch {
+            console.log(`constellation failed for ${did}`);
+          }
+        }
+      }),
+    );
+    console.log(
+      `constellation: ${mentionUris.size} posts mentioning ${accountDids.length} accounts`,
+    );
+    await hydratePosts([...mentionUris], posts);
+    console.log(`hydrated ${posts.size} posts`);
+
     const terms = new Set<string>();
     for (const row of index.listings) {
-      if (row.productAccountHandle)
-        terms.add(row.productAccountHandle.toLowerCase());
       for (const url of [row.externalUrl, row.sourceUrl]) {
         const host = url ? hostnameFromUrl(url)?.replace(/^www\./, "") : null;
         if (host && !isOnSharedListingHost(url)) terms.add(host);
@@ -115,7 +219,6 @@ async function main() {
       if (name.length >= 4) terms.add(name.includes(" ") ? `"${name}"` : name);
     }
 
-    const posts = new Map<string, SearchPost>();
     const queue = [...terms];
     let done = 0;
     const failed: Array<string> = [];

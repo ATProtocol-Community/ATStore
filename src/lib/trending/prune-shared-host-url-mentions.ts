@@ -7,7 +7,7 @@ import {
   isOnSharedListingHost,
   matchPostToListings,
 } from "#/lib/trending/mention-matcher";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 /**
  * Listings whose site is an app store page (Steam, Chrome Web Store, Google Play…) used to
@@ -79,7 +79,9 @@ export async function pruneSharedHostUrlMentions(
     }
 
     if (options.apply) {
-      for (const id of stale) await db.delete(m).where(eq(m.id, id));
+      for (let i = 0; i < stale.length; i += 1000) {
+        await db.delete(m).where(inArray(m.id, stale.slice(i, i + 1000)));
+      }
     }
     if (mentions.length > 0) {
       results.push({
