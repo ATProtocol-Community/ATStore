@@ -14,18 +14,35 @@ import { TextArea } from "../design-system/text-area";
 import { SmallBody } from "../design-system/typography";
 import { adminApi } from "../integrations/tanstack-query/api-admin.functions";
 
+const KIND_COPY = {
+  game: {
+    noun: "game",
+    source: "atmosphere.games record",
+    browse: "/games",
+  },
+  community: {
+    noun: "app",
+    source: "community.lexicon.app record",
+    browse: "/apps",
+  },
+} as const;
+
 /**
- * Admin-only takedown for a live game listing. Game-only listings have no edit page (their data is
- * the developer's atmosphere.games record), so this is the moderation path once a game has left
- * the pending queue. The game returns to the queue as "resubmitted" when its record changes.
+ * Admin-only takedown for a live listing built from someone else's record (a game from
+ * atmosphere.games, or an app from its community.lexicon.app record). Those listings have no edit
+ * page, so this is the moderation path once they've left the pending queue. The listing returns
+ * to the queue as "resubmitted" when its record changes.
  */
 export function RejectGameDialog({
   listingId,
   listingName,
+  kind = "game",
 }: {
   listingId: string;
   listingName: string;
+  kind?: keyof typeof KIND_COPY;
 }) {
+  const copy = KIND_COPY[kind];
   const [isOpen, setIsOpen] = useState(false);
   const [reason, setReason] = useState("");
   const queryClient = useQueryClient();
@@ -41,7 +58,7 @@ export function RejectGameDialog({
       await queryClient.invalidateQueries({ queryKey: ["storeListings"] });
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
       // The listing is no longer public, so its page would 404.
-      await navigate({ to: "/games" });
+      await navigate({ to: copy.browse });
     },
   });
 
@@ -51,14 +68,14 @@ export function RejectGameDialog({
       onOpenChange={setIsOpen}
       trigger={
         <Button variant="critical-outline" size="sm">
-          Reject game
+          Reject {copy.noun}
         </Button>
       }
     >
       <DialogHeader>Reject {listingName}?</DialogHeader>
       <DialogDescription>
-        The game is hidden from AT Store. It comes back to the pending queue if
-        the developer updates their atmosphere.games record.
+        The {copy.noun} is hidden from AT Store. It comes back to the pending
+        queue if the developer updates their {copy.source}.
       </DialogDescription>
       <DialogBody>
         <TextArea
@@ -72,7 +89,7 @@ export function RejectGameDialog({
           <SmallBody variant="critical">
             {rejectMutation.error instanceof Error
               ? rejectMutation.error.message
-              : "Couldn't reject this game."}
+              : `Couldn't reject this ${copy.noun}.`}
           </SmallBody>
         ) : null}
       </DialogBody>

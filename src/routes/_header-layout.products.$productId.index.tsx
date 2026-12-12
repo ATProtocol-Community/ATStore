@@ -507,7 +507,7 @@ function ProductPageEditActions({
   const canEditHere =
     Boolean(editAccess?.canEdit) && !isGameOnly && !isCommunityOnly;
   /** No edit page for game-only listings, so admins moderate them from here. */
-  const canRejectGame = isAdmin && isGameOnly;
+  const canRejectGame = isAdmin && (isGameOnly || isCommunityOnly);
 
   if (!canRemoveHero && !editAccess?.canEdit && !canRejectGame) {
     return null;
@@ -538,7 +538,11 @@ function ProductPageEditActions({
         </ButtonLink>
       ) : null}
       {canRejectGame ? (
-        <RejectGameDialog listingId={listing.id} listingName={listing.name} />
+        <RejectGameDialog
+          listingId={listing.id}
+          listingName={listing.name}
+          kind={isCommunityOnly ? "community" : "game"}
+        />
       ) : null}
       {editAccess?.canEdit && isCommunityOnly ? (
         <span {...stylex.props(styles.editNote)}>

@@ -13,7 +13,7 @@ import { communityAppRecordsEnabled } from "#/lib/atproto/community-listing-reco
 import { resolveBlueskyHandleToDid } from "#/lib/bluesky-public-profile";
 import { sanitizeAuthRedirectTarget } from "#/utils/auth-redirect";
 import { getSavedHandles } from "#/utils/saved-handles";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 const authorizeInputSchema = z.object({
@@ -54,6 +54,8 @@ async function shouldRequestCommunityScopes(
         and(
           eq(schema.storeListings.repoDid, did),
           isNull(schema.storeListings.communityRemovedAt),
+          // Apps listed from their own community record need nothing from us.
+          sql`coalesce(${schema.storeListings.atUri}, '') NOT LIKE '%/community.lexicon.app.%'`,
         ),
       )
       .limit(1);

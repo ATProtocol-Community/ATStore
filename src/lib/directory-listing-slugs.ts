@@ -18,6 +18,17 @@ const DIRECTORY_LISTING_SLUG_OVERRIDES_BY_SOURCE_URL: Record<string, string> = {
 const DIRECTORY_LISTING_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/**
+ * Slugs that would collide with static routes under `/products/*` or the `$productId/edit` child
+ * segment. Kept in sync with `src/routes/_header-layout.products.*`.
+ */
+export const RESERVED_STORE_LISTING_SLUGS: ReadonlySet<string> = new Set([
+  "manage",
+  "create",
+  "new",
+  "edit",
+]);
+
 export function slugifyDirectoryListingName(name: string) {
   const slug = name
     .normalize("NFKD")
