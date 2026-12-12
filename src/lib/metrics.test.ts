@@ -92,12 +92,10 @@ describe("createMetricsClient", () => {
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(url).toBe(
-      "https://metrics.example/xrpc/com.atmometrics.events.record",
-    );
+    expect(url).toBe("https://metrics.example/xrpc/actor.analytics.record");
     expect(init?.headers).toMatchObject({ authorization: "Bearer atm_test" });
     expect(JSON.parse(init?.body as string)).toEqual({
-      $type: "com.atmometrics.events.record#rawEvents",
+      $type: "actor.analytics.record#rawEvents",
       events: [
         {
           eventId: expect.any(String),

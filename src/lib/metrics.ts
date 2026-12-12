@@ -1,12 +1,12 @@
 /**
- * Browser client for an AtmoMetrics node (`com.atmometrics.events.record`).
+ * Browser client for an AtmoMetrics node (`actor.analytics.record`).
  *
  * The node gives a copy of an event to every account whose DID, or `at://` URI, is the whole
  * value of any field. Listing events use that on purpose, to reach the listing's developer.
  * Never put the viewer's DID or handle in an event.
  */
 
-const RECORD_NSID = "com.atmometrics.events.record";
+const RECORD_NSID = "actor.analytics.record";
 
 const ANONYMOUS_ID_KEY = "atmo-metrics:anonymous-id";
 const SESSION_KEY = "atmo-metrics:session";
