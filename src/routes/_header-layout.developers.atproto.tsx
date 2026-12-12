@@ -46,8 +46,9 @@ const METHOD_ROWS: ReadonlyArray<{
     method: "GET",
     summary: (
       <>
-        Listing detail: exactly one of <Mono>uri</Mono> (listing.detail AT URI)
-        or <Mono>externalUrl</Mono> (unique storefront URL).
+        Listing detail: exactly one of <Mono>uri</Mono> (the listing&apos;s
+        listing.detail or community.lexicon.app AT URI) or{" "}
+        <Mono>externalUrl</Mono> (unique storefront URL).
       </>
     ),
   },
@@ -56,8 +57,8 @@ const METHOD_ROWS: ReadonlyArray<{
     method: "GET",
     summary: (
       <>
-        Reviews for a listing (<Mono>uri</Mono> listing.detail AT URI,
-        paginated); mirrored Tap index.
+        Reviews for a listing (<Mono>uri</Mono> listing.detail or
+        community.lexicon.app AT URI, paginated); mirrored Tap index.
       </>
     ),
   },
@@ -507,8 +508,8 @@ function DevelopersAtprotoPage() {
           </DocLink>
           ). Look the listing up with{" "}
           <Mono>{ATSTORE_XRPC_METHOD.directoryGetListing}</Mono> using{" "}
-          <Mono>uri</Mono> (the listing.detail AT URI) or{" "}
-          <Mono>externalUrl</Mono> (unique storefront URL); don&apos;t pass
+          <Mono>uri</Mono> (the listing.detail or community.lexicon.app AT URI)
+          or <Mono>externalUrl</Mono> (unique storefront URL); don&apos;t pass
           both. Use the response&apos;s <Mono>listing.uri</Mono> as the{" "}
           <Mono>subject</Mono> of a new <Mono>{NSID.listingReview}</Mono>{" "}
           record.

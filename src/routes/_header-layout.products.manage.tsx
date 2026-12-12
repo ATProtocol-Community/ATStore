@@ -429,18 +429,20 @@ function ManageListingsPage() {
             View listing
           </MenuItem>
         ) : null}
-        <MenuItem
-          prefix={<PencilLine size={16} aria-hidden />}
-          onPress={() => {
-            void navigate({
-              to: "/products/$productId/edit",
-              params: { productId: listing.slug },
-              search: { from: "manage" },
-            });
-          }}
-        >
-          Edit
-        </MenuItem>
+        {listing.editableHere ? (
+          <MenuItem
+            prefix={<PencilLine size={16} aria-hidden />}
+            onPress={() => {
+              void navigate({
+                to: "/products/$productId/edit",
+                params: { productId: listing.slug },
+                search: { from: "manage" },
+              });
+            }}
+          >
+            Edit
+          </MenuItem>
+        ) : null}
         {listing.canTransfer ? (
           <MenuItem
             prefix={<ArrowRightLeft size={16} aria-hidden />}
@@ -471,7 +473,9 @@ function ManageListingsPage() {
             setListingPendingDelete(listing);
           }}
         >
-          Delete
+          {listing.listedFromCommunityRecord
+            ? "Remove from AT Store"
+            : "Delete"}
         </MenuItem>
       </Menu>
     );
@@ -483,6 +487,15 @@ function ManageListingsPage() {
     return (
       <div role="alert" {...stylex.props(styles.transferNote)}>
         {error.message}
+      </div>
+    );
+  }
+
+  function renderSourceNote(listing: MyListingRow) {
+    if (!listing.listedFromCommunityRecord) return null;
+    return (
+      <div {...stylex.props(styles.transferNote)}>
+        Edit this app where you published its community.lexicon.app record
       </div>
     );
   }
@@ -499,6 +512,7 @@ function ManageListingsPage() {
   }
 
   function renderEditButton(listing: MyListingRow) {
+    if (!listing.editableHere) return null;
     return (
       <AriaRouterLink
         to="/products/$productId/edit"
@@ -529,6 +543,7 @@ function ManageListingsPage() {
             <div {...stylex.props(styles.tagline)}>{listing.tagline}</div>
           ) : null}
           {renderTransferNote(listing)}
+          {renderSourceNote(listing)}
           {renderRestoreError(listing)}
           <div {...stylex.props(styles.mobileStatusLive)}>
             <StatusPill status={listing.verificationStatus} />
@@ -581,6 +596,7 @@ function ManageListingsPage() {
         <div {...stylex.props(styles.nameCell)}>
           <div {...stylex.props(styles.nameText)}>{listing.name}</div>
           {renderTransferNote(listing)}
+          {renderSourceNote(listing)}
           {renderRestoreError(listing)}
           <div {...stylex.props(styles.mobileStatus)}>
             <StatusPill status={listing.verificationStatus} />
@@ -760,11 +776,25 @@ function ManageListingsPage() {
           />
         }
       >
-        <AlertDialogHeader>Delete listing?</AlertDialogHeader>
-        <AlertDialogDescription>
-          Permanently delete &ldquo;{listingPendingDelete?.name ?? ""}&rdquo;
-          from your PDS and the directory mirror. This cannot be undone.
-        </AlertDialogDescription>
+        {listingPendingDelete?.listedFromCommunityRecord ? (
+          <>
+            <AlertDialogHeader>Remove from AT Store?</AlertDialogHeader>
+            <AlertDialogDescription>
+              &ldquo;{listingPendingDelete.name}&rdquo; is removed from AT Store
+              and won&apos;t be added again. Your community.lexicon.app record
+              stays on your PDS, so other directories still list it.
+            </AlertDialogDescription>
+          </>
+        ) : (
+          <>
+            <AlertDialogHeader>Delete listing?</AlertDialogHeader>
+            <AlertDialogDescription>
+              Permanently delete &ldquo;{listingPendingDelete?.name ?? ""}
+              &rdquo; from your PDS and the directory mirror. This cannot be
+              undone.
+            </AlertDialogDescription>
+          </>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancelButton />
           <AlertDialogActionButton
@@ -781,7 +811,9 @@ function ManageListingsPage() {
               deleteMutation.mutate(listingPendingDelete.id);
             }}
           >
-            Delete listing
+            {listingPendingDelete?.listedFromCommunityRecord
+              ? "Remove"
+              : "Delete listing"}
           </AlertDialogActionButton>
         </AlertDialogFooter>
       </AlertDialog>

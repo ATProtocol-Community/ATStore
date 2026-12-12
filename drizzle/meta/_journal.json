@@ -337,6 +337,13 @@
       "when": 1779900000000,
       "tag": "0048_store_listing_web_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1780000000000,
+      "tag": "0049_community_app_dismissals",
+      "breakpoints": true
     }
   ]
 }

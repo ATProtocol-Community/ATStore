@@ -9,7 +9,12 @@ import * as schema from "#/db/schema";
 import { directoryListingXrpcHelpers } from "#/integrations/tanstack-query/api-directory-listings.functions";
 import { parseAtUriParts } from "#/lib/atproto/at-uri";
 import { storeListingMatchesSubject } from "#/lib/atproto/listing-subject";
-import { ATSTORE_XRPC_METHOD, GAMES_NSID, NSID } from "#/lib/atproto/nsids";
+import {
+  ATSTORE_XRPC_METHOD,
+  COMMUNITY_APP_NSID,
+  GAMES_NSID,
+  NSID,
+} from "#/lib/atproto/nsids";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
 import {
   filterAndSortBrowseListings,
@@ -79,7 +84,10 @@ function listingDetailUriOrNull(uriRaw: string): string | null {
   }
   try {
     const { collection } = parseAtUriParts(trimmed);
-    return collection === NSID.listingDetail || collection === GAMES_NSID.define
+    return collection === NSID.listingDetail ||
+      collection === GAMES_NSID.define ||
+      collection === COMMUNITY_APP_NSID.entry ||
+      collection === COMMUNITY_APP_NSID.profile
       ? trimmed
       : null;
   } catch {

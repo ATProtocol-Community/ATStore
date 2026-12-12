@@ -774,6 +774,18 @@ export const storeListingBlueskyPosts = pgTable(
  * (has a usable web app manifest). Checked when a listing is ingested and by the OAuth
  * probe cron; see `lib/listing-web-app-sync.ts`.
  */
+/**
+ * Community app records whose owner removed them from AT Store. They aren't queued for approval
+ * again; the owner can still submit a listing the normal way.
+ */
+export const communityAppDismissals = pgTable("community_app_dismissals", {
+  atUri: text("at_uri").primaryKey(),
+  repoDid: text("repo_did").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
 export const storeListingWebApps = pgTable("store_listing_web_apps", {
   storeListingId: uuid("store_listing_id")
     .primaryKey()

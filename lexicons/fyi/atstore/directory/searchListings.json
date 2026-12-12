@@ -33,7 +33,7 @@
           "type": "string",
           "format": "at-uri",
           "maxLength": 2560,
-          "description": "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games. Use as the subject of fyi.atstore.listing.review."
+          "description": "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games, or the app's community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those. Use as the subject of fyi.atstore.listing.review. Lookups also accept a converted listing's community.lexicon.app record."
         },
         "name": { "type": "string", "maxLength": 640 },
         "tagline": { "type": "string", "maxLength": 2000 },
@@ -81,7 +81,7 @@
     },
     "main": {
       "type": "query",
-      "description": "Directory listing search and pagination (verified listings with a listing.detail AT URI only). Filters match the at-store /apps page: values within one filter are OR'd, different filters are AND'd.",
+      "description": "Directory listing search and pagination (verified listings with a listing record AT URI only). Filters match the at-store /apps page: values within one filter are OR'd, different filters are AND'd.",
       "parameters": {
         "type": "params",
         "properties": {

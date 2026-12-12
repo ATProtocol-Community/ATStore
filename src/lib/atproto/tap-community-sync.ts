@@ -28,6 +28,7 @@ import {
   normalizeListingLinks,
   normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
+import { priorAtUrisKeepingCommunityUri } from "#/lib/atproto/listing-subject";
 import { COLLECTION, COMMUNITY_APP_NSID, NSID } from "#/lib/atproto/nsids";
 import { resolveAtprotoPdsBaseUrl } from "#/lib/atproto/resolve-atproto-pds";
 import {
@@ -35,8 +36,13 @@ import {
   recordTimestamp,
 } from "#/lib/atproto/tap-listing-sync";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
-import { slugifyDirectoryListingName } from "#/lib/directory-listing-slugs";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
+import {
+  RESERVED_STORE_LISTING_SLUGS,
+  slugifyDirectoryListingName,
+} from "#/lib/directory-listing-slugs";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
+import { syncListingWebApp } from "#/lib/listing-web-app-sync";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -239,18 +245,52 @@ async function hasSidecar(
   }
 }
 
+/**
+ * A free slug for a new app listing. It also names the listing's `apps/<slug>` category, so it
+ * can't be a segment other listings already use, or one of the reserved `/products/*` routes.
+ */
 async function uniqueListingSlug(db: Database, name: string): Promise<string> {
   const base = slugifyDirectoryListingName(name);
   const t = schema.storeListings;
-  const takenRows = await db
-    .select({ slug: t.slug })
-    .from(t)
-    .where(sql`${t.slug} = ${base} OR ${t.slug} LIKE ${`${base}-%`}`);
-  const taken = new Set(takenRows.map((r) => r.slug));
-  if (!taken.has(base)) return base;
+  const isTaken = async (slug: string) => {
+    if (RESERVED_STORE_LISTING_SLUGS.has(slug)) return true;
+    const segment = `apps/${slug}`;
+    const [row] = await db
+      .select({ id: t.id })
+      .from(t)
+      .where(
+        sql`${t.slug} = ${slug} OR EXISTS (SELECT 1 FROM unnest(${t.categorySlugs}) AS c WHERE c = ${segment} OR c LIKE ${`${segment}/%`})`,
+      )
+      .limit(1);
+    return row !== undefined;
+  };
+  if (!(await isTaken(base))) return base;
   for (let i = 2; ; i++) {
-    if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+    if (!(await isTaken(`${base}-${i}`))) return `${base}-${i}`;
   }
+}
+
+async function checkWebApp(
+  db: Database,
+  listing: { id: string; externalUrl: string | null },
+) {
+  try {
+    await syncListingWebApp(db, listing, { onlyIfUrlChanged: true });
+  } catch (error) {
+    console.warn(
+      `[tap-community] web app check failed id=${listing.id}`,
+      error,
+    );
+  }
+}
+
+async function productAccountFor(did: string | null) {
+  if (!did) return { productAccountDid: null, productAccountHandle: null };
+  const profile = await fetchBlueskyPublicProfileFields(did);
+  return {
+    productAccountDid: did,
+    productAccountHandle: profile?.handle ?? null,
+  };
 }
 
 /** Put a community app AT Store doesn't list yet into the admin approval queue. */
@@ -266,6 +306,15 @@ async function queueUnlistedCommunityApp(input: {
 }): Promise<void> {
   const { db, did, collection, rkey, uri, record } = input;
   if (did === process.env.ATSTORE_REPO_DID?.trim()) return;
+  const [dismissed] = await db
+    .select({ atUri: schema.communityAppDismissals.atUri })
+    .from(schema.communityAppDismissals)
+    .where(eq(schema.communityAppDismissals.atUri, uri))
+    .limit(1);
+  if (dismissed) {
+    console.log(`[tap-community] not queueing ${uri} — its owner removed it`);
+    return;
+  }
   const isProfile = collection === COMMUNITY_APP_NSID.profile;
   const fields = communityAppToListingFields(record, did, {
     categorySlugs: ["apps/"],
@@ -307,11 +356,9 @@ async function queueUnlistedCommunityApp(input: {
     return;
   }
 
-  const productAccountDid = isProfile ? did : record.profileDid?.trim() || null;
-  const productProfile = productAccountDid
-    ? await fetchBlueskyPublicProfileFields(productAccountDid)
-    : null;
-  const productAccountHandle = productProfile?.handle ?? null;
+  const { productAccountDid, productAccountHandle } = await productAccountFor(
+    isProfile ? did : record.profileDid?.trim() || null,
+  );
   const slug = await uniqueListingSlug(db, record.name);
   const [inserted] = await db
     .insert(t)
@@ -344,6 +391,7 @@ async function queueUnlistedCommunityApp(input: {
     return;
   }
   console.log(`[tap-community] queued ${uri} as ${slug} for approval`);
+  await checkWebApp(db, { id: inserted.id, externalUrl: fields.externalUrl });
   await refreshSnapshot(db, inserted.id);
 }
 
@@ -367,6 +415,8 @@ export async function upsertCommunityAppFromTap(input: {
       verificationStatus: t.verificationStatus,
       categorySlugs: t.categorySlugs,
       sourceUpdatedAt: t.sourceUpdatedAt,
+      productAccountDid: t.productAccountDid,
+      externalUrl: t.externalUrl,
     })
     .from(t)
     .where(and(eq(t.communityAtUri, uri), eq(t.repoDid, did)))
@@ -379,11 +429,24 @@ export async function upsertCommunityAppFromTap(input: {
   const updatedAt = recordTimestamp(record.updatedAt);
   if (row.sourceUpdatedAt && updatedAt <= row.sourceUpdatedAt) return;
 
+  const communityOnly = isCommunityOnlyListing(row);
+  const fields = communityAppToListingFields(record, did, row);
+  // An entry about an app names the app's account; follow it when the developer changes it.
+  const nextProductDid =
+    communityOnly && input.collection === COMMUNITY_APP_NSID.entry
+      ? record.profileDid?.trim() || null
+      : row.productAccountDid;
+  const productAccount =
+    nextProductDid === row.productAccountDid
+      ? {}
+      : await productAccountFor(nextProductDid);
+
   try {
     await db
       .update(t)
       .set({
-        ...communityAppToListingFields(record, did, row),
+        ...fields,
+        ...productAccount,
         sourceUpdatedAt: updatedAt,
         // A rejected app that changes its record goes back in the queue, like a resubmission.
         ...(row.atUri === uri && row.verificationStatus === "rejected"
@@ -402,6 +465,12 @@ export async function upsertCommunityAppFromTap(input: {
     throw error;
   }
   console.log(`[tap-community] applied ${uri}`);
+  if (communityOnly && row.verificationStatus !== "rejected") {
+    await checkWebApp(db, {
+      id: row.id,
+      externalUrl: fields.externalUrl ?? row.externalUrl,
+    });
+  }
   await refreshSnapshot(db, row.id);
 }
 
@@ -450,7 +519,10 @@ export async function upsertListingSidecarFromTap(input: {
   // A profile's sidecar can be pointed at another of the account's listings; only one can hold it.
   await db
     .update(t)
-    .set({ communityAtUri: null })
+    .set({
+      priorAtUris: priorAtUrisKeepingCommunityUri(t),
+      communityAtUri: null,
+    })
     .where(and(eq(t.communityAtUri, uri), ne(t.id, row.id)));
   await db
     .update(t)
@@ -518,7 +590,11 @@ export async function removeCommunityRecordFromTap(input: {
       : [`at://${did}/${collection}/${rkey}`];
   await db
     .update(t)
-    .set({ communityAtUri: null, communityRemovedAt: commitTime(rev) })
+    .set({
+      priorAtUris: priorAtUrisKeepingCommunityUri(t),
+      communityAtUri: null,
+      communityRemovedAt: commitTime(rev),
+    })
     .where(
       and(
         eq(t.repoDid, did),

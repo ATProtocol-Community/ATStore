@@ -44,6 +44,10 @@ import {
   normalizeListingLinks,
   normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
+import {
+  priorAtUrisKeepingCommunityUri,
+  storeListingBelongsTo,
+} from "#/lib/atproto/listing-subject";
 import { loadFundingDetailForDid } from "#/lib/atproto/load-funding-summaries";
 import { COLLECTION, GAMES_NSID, NSID } from "#/lib/atproto/nsids";
 import {
@@ -165,6 +169,7 @@ import {
   shouldOmitUrlMentionsForBlueskyPlatformListing,
 } from "../../lib/directory-categories";
 import {
+  RESERVED_STORE_LISTING_SLUGS,
   buildDirectoryListingSlug,
   getDirectoryListingSlug,
   getLegacyDirectoryListingId,
@@ -5061,7 +5066,12 @@ const deleteOwnedProductListingInput = z.object({
   listingId: z.string().uuid(),
 });
 
-/** Delete a listing hosted on the signed-in user's PDS and remove the Postgres mirror row. */
+/**
+ * Delete a listing hosted on the signed-in user's PDS and remove the Postgres mirror row.
+ * A listing built from the owner's community.lexicon.app record is only removed from AT Store:
+ * that record is theirs and other directories read it. The same goes for a converted listing's
+ * community profile, which we never delete. Either is remembered so it isn't queued again.
+ */
 const deleteOwnedProductListing = createServerFn({ method: "POST" })
   .middleware([dbMiddleware])
   .inputValidator(deleteOwnedProductListingInput)
@@ -5079,19 +5089,36 @@ const deleteOwnedProductListing = createServerFn({ method: "POST" })
       );
     }
 
-    if (!full.rkey?.trim()) {
-      throw new Error(
-        "Listing has no AT Proto record (missing rkey). Nothing to delete.",
-      );
+    const communityOnly = isCommunityOnlyListing(full);
+    if (!communityOnly) {
+      if (!full.rkey?.trim()) {
+        throw new Error(
+          "Listing has no AT Proto record (missing rkey). Nothing to delete.",
+        );
+      }
+      await deleteListingRecords(session.client, session.did, {
+        rkey: full.rkey.trim(),
+        communityAtUri: full.communityAtUri,
+      });
     }
 
-    await deleteListingRecords(session.client, session.did, {
-      rkey: full.rkey.trim(),
-      communityAtUri: full.communityAtUri,
-    });
-
+    const dismissed = [
+      ...new Set(
+        [communityOnly ? full.atUri : null, full.communityAtUri].filter(
+          (uri): uri is string => Boolean(uri?.trim()),
+        ),
+      ),
+    ];
     const t = context.schema.storeListings;
-    await context.db.delete(t).where(eq(t.id, data.listingId));
+    await context.db.transaction(async (tx) => {
+      if (dismissed.length > 0) {
+        await tx
+          .insert(context.schema.communityAppDismissals)
+          .values(dismissed.map((atUri) => ({ atUri, repoDid: session.did })))
+          .onConflictDoNothing();
+      }
+      await tx.delete(t).where(eq(t.id, data.listingId));
+    });
 
     return { ok: true as const };
   });
@@ -5981,18 +6008,6 @@ async function resolveStoreListingSlugOnSave(
 
 const USER_SLUG_MIN_LENGTH = 3;
 const USER_SLUG_MAX_LENGTH = 120;
-
-/**
- * Slugs that must never be user-assignable because they collide with sibling
- * `/products/*` routes (e.g. `/products/manage`, `/products/create`) or the
- * `$productId/edit` child segment. Kept in sync with `src/routes/_header-layout.products.*`.
- */
-const RESERVED_STORE_LISTING_SLUGS = new Set<string>([
-  "manage",
-  "create",
-  "new",
-  "edit",
-]);
 
 /**
  * Resolve the slug to persist on save, honoring an explicit owner-chosen value.
@@ -7001,7 +7016,10 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
           communityAtUri,
           communityRemovedAt: null,
           migratedFromAtUri: canonicalOldAtUri,
-          priorAtUris: sql`array_append(array_remove(${t.priorAtUris}, ${canonicalOldAtUri}), ${canonicalOldAtUri})`,
+          priorAtUris: priorAtUrisKeepingCommunityUri(
+            t,
+            sql`array_append(array_remove(${t.priorAtUris}, ${canonicalOldAtUri}), ${canonicalOldAtUri})`,
+          ),
           productAccountDid,
           productAccountHandle,
           /** A transfer moves the record; review status stays as it was. */
@@ -7224,7 +7242,7 @@ const getProfileOwnedProductListings = createServerFn({ method: "GET" })
         listingPublicWhere(
           t,
           or(
-            eq(t.productAccountDid, did),
+            storeListingBelongsTo(t, did),
             // Listings that credit this account on their team (GIN-indexed containment).
             sql`${t.team} @> ${JSON.stringify([{ did }])}::jsonb`,
           ),
@@ -7361,6 +7379,12 @@ const getMyProductListings = createServerFn({ method: "GET" })
         communityAppRecordsEnabled() &&
         row.communityRemovedAt !== null &&
         row.verificationStatus !== "rejected",
+      /** Game-only and community-only rows are edited where their record was published. */
+      editableHere:
+        !(row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) &&
+        !isCommunityOnlyListing(row),
+      /** Built from their community.lexicon.app record; deleting only removes it from AT Store. */
+      listedFromCommunityRecord: isCommunityOnlyListing(row),
       /** Game-only rows mirror an atmosphere.games record and can't be transferred here. */
       canTransfer:
         !(row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) &&

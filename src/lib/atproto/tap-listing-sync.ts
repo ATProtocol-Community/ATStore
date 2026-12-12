@@ -21,10 +21,12 @@ import {
   normalizeListingLinks,
   normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
+import { priorAtUrisKeepingCommunityUri } from "#/lib/atproto/listing-subject";
 import { COLLECTION, GAMES_NSID } from "#/lib/atproto/nsids";
 import { resolveAtprotoPdsBaseUrl } from "#/lib/atproto/resolve-atproto-pds";
 import { linkListingToGameDefine } from "#/lib/atproto/tap-game-sync";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
 import { syncListingWebApp } from "#/lib/listing-web-app-sync";
 import { pruneReplacedProductAccountMentions } from "#/lib/trending/prune-replaced-product-account-mentions";
@@ -589,6 +591,21 @@ export async function upsertDirectoryListingFromTap(input: {
     );
     return;
   }
+  /**
+   * The same goes for apps listed from another account's community.lexicon.app record: only that
+   * account (or a trusted publisher) may turn it into a listing.detail listing.
+   */
+  if (
+    existingRow &&
+    isCommunityOnlyListing(existingRow) &&
+    existingRow.repoDid !== did &&
+    !trustedPublisher
+  ) {
+    console.warn(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — slug belongs to community app ${existingRow.atUri}`,
+    );
+    return;
+  }
   const existingClaimPendingForDid =
     existingRow?.claimPendingForDid?.trim() ?? null;
   const existingPriorAtUri = existingRow?.migratedFromAtUri?.trim() ?? null;
@@ -707,7 +724,13 @@ export async function upsertDirectoryListingFromTap(input: {
           sourceUpdatedAt: recordUpdatedAt,
           /** The listing moved to another repo, so its community records didn't come with it. */
           ...(existingRow && existingRow.repoDid !== did
-            ? { communityAtUri: null, communityRemovedAt: null }
+            ? {
+                priorAtUris: priorAtUrisKeepingCommunityUri(
+                  schema.storeListings,
+                ),
+                communityAtUri: null,
+                communityRemovedAt: null,
+              }
             : {}),
           updatedAt: now,
         },

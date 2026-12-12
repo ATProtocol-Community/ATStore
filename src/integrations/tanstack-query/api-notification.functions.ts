@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { storeListingBelongsTo } from "#/lib/atproto/listing-subject";
 import { fetchBlueskyHandleForDid } from "#/lib/bluesky-public-profile";
 import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
 import { getAtprotoSessionForRequest } from "#/middleware/auth";
@@ -93,7 +94,7 @@ const getProductNotifications = createServerFn({ method: "GET" })
         .where(
           and(
             eq(list.verificationStatus, "verified"),
-            eq(list.productAccountDid, session.did),
+            storeListingBelongsTo(list, session.did),
             ne(rev.authorDid, session.did),
           ),
         )
@@ -113,7 +114,7 @@ const getProductNotifications = createServerFn({ method: "GET" })
         .where(
           and(
             eq(list.verificationStatus, "verified"),
-            eq(list.productAccountDid, session.did),
+            storeListingBelongsTo(list, session.did),
             ne(fav.authorDid, session.did),
           ),
         )
@@ -153,7 +154,7 @@ const getProductNotifications = createServerFn({ method: "GET" })
         })
         .from(rej)
         .innerJoin(list, eq(rej.storeListingId, list.id))
-        .where(eq(list.productAccountDid, session.did))
+        .where(storeListingBelongsTo(list, session.did))
         .orderBy(desc(rej.createdAt))
         .limit(data.limit),
       context.db
@@ -168,7 +169,7 @@ const getProductNotifications = createServerFn({ method: "GET" })
         })
         .from(approvals)
         .innerJoin(list, eq(approvals.storeListingId, list.id))
-        .where(eq(list.productAccountDid, session.did))
+        .where(storeListingBelongsTo(list, session.did))
         .orderBy(desc(approvals.createdAt))
         .limit(data.limit),
       context.db
@@ -194,7 +195,7 @@ const getProductNotifications = createServerFn({ method: "GET" })
             eq(list.verificationStatus, "verified"),
             ne(rep.authorDid, session.did),
             or(
-              eq(list.productAccountDid, session.did),
+              storeListingBelongsTo(list, session.did),
               and(isNotNull(list.repoDid), eq(list.repoDid, session.did)),
               eq(rev.authorDid, session.did),
             ),

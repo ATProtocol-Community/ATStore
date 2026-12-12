@@ -9,6 +9,7 @@ import {
   fetchBlueskyHandleForDid,
   fetchBlueskyPublicProfileFields,
 } from "#/lib/bluesky-public-profile";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
 import { sqlCategorySlugsHasProtocolBrowseableSegment } from "#/lib/product-claim-eligibility";
 import {
@@ -485,6 +486,7 @@ const setListingVerification = createServerFn({ method: "POST" })
           productAccountDid: table.productAccountDid,
           heroImageUrl: table.heroImageUrl,
           listingType: table.listingType,
+          atUri: table.atUri,
         })
         .from(table)
         .where(eq(table.id, data.listingId))
@@ -492,14 +494,15 @@ const setListingVerification = createServerFn({ method: "POST" })
 
       /**
        * The listing form requires a hero, but records written straight to a PDS skip
-       * the form, so review is where the requirement is enforced. Games come from
-       * atmosphere.games, not our form, and are exempt.
+       * the form, so review is where the requirement is enforced. Games and apps listed
+       * from their community.lexicon.app record don't come from our form, so are exempt.
        */
       if (
         data.status === "verified" &&
         beforeRow != null &&
         beforeRow.verificationStatus !== "verified" &&
         beforeRow.listingType !== "game" &&
+        !isCommunityOnlyListing(beforeRow) &&
         !httpsListingImageUrlOrNull(beforeRow.heroImageUrl)
       ) {
         throw new Error("A hero image is required to verify a listing.");
