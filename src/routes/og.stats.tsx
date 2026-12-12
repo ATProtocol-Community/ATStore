@@ -5,7 +5,6 @@ import { areaPath, linePath } from "#/components/stats/curve";
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
 import { getStoreActivity } from "#/integrations/tanstack-query/api-directory-listings.functions";
-import { AtStoreMark } from "#/lib/og-brand-mark";
 import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
@@ -19,10 +18,13 @@ const HEIGHT = OG_IMAGE_HEIGHT;
 const CHART_TOP = 318;
 const CHART_HEIGHT = HEIGHT - CHART_TOP;
 
-const INTER_REGULAR_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.woff";
-const INTER_BOLD_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.woff";
+/** The site's own faces (Satori can't read the self-hosted woff2 files). */
+const FONT_BASE = "https://cdn.jsdelivr.net/fontsource/fonts";
+const FONT_URLS = {
+  title: `${FONT_BASE}/bricolage-grotesque@latest/latin-800-normal.woff`,
+  regular: `${FONT_BASE}/mona-sans@latest/latin-400-normal.woff`,
+  bold: `${FONT_BASE}/mona-sans@latest/latin-700-normal.woff`,
+};
 
 /** Dark paper surface and the dark-mode chart steps from `chart.stylex.tsx`. */
 const BG = "#14130f";
@@ -30,6 +32,8 @@ const INK = "#f6f4ef";
 const MUTED = "#a8a196";
 const SERIES = ["#6585ff", "#e76624", "#00a888", "#d28e05", "#e24d8b"];
 const OTHER = "#3a3732";
+/** Interpunct in the `AtStoreLogo` wordmark (dark-mode accent). */
+const ACCENT = "#7b97ff";
 
 const NOUN: Record<Metric, string> = {
   mentions: "Bluesky mentions",
@@ -45,8 +49,8 @@ const SPAN: Record<NonNullable<StatsSearch["range"]>, string> = {
   "52w": "52 weeks",
 };
 
-type FontPair = { regular: ArrayBuffer; bold: ArrayBuffer };
-let fontPromise: Promise<FontPair> | null = null;
+type Fonts = Record<keyof typeof FONT_URLS, ArrayBuffer>;
+let fontPromise: Promise<Fonts> | null = null;
 
 async function fetchArrayBuffer(url: string) {
   const response = await fetch(url);
@@ -58,30 +62,37 @@ async function fetchArrayBuffer(url: string) {
 
 function getFonts() {
   fontPromise ??= Promise.all([
-    fetchArrayBuffer(INTER_REGULAR_URL),
-    fetchArrayBuffer(INTER_BOLD_URL),
-  ]).then(([regular, bold]) => ({ regular, bold }));
+    fetchArrayBuffer(FONT_URLS.title),
+    fetchArrayBuffer(FONT_URLS.regular),
+    fetchArrayBuffer(FONT_URLS.bold),
+  ]).then(([title, regular, bold]) => ({ title, regular, bold }));
   return fontPromise;
 }
 
 /** Small JPEG data URL for an app icon, so Satori never fetches or decodes large images. */
 async function iconDataUrl(url: string | null): Promise<string | null> {
   if (!url || !/^https?:\/\//i.test(url)) return null;
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) return null;
-    const { default: sharp } = await import("sharp");
-    const jpeg = await sharp(Buffer.from(await response.arrayBuffer()), {
-      failOn: "none",
-    })
-      .resize(96, 96, { fit: "cover" })
-      .flatten({ background: BG })
-      .jpeg({ quality: 82 })
-      .toBuffer();
-    return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
-  } catch {
-    return null;
+  // Retry once: the first render after a cold start can be slow to fetch.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) continue;
+      const { default: sharp } = await import("sharp");
+      const jpeg = await sharp(Buffer.from(await response.arrayBuffer()), {
+        failOn: "none",
+      })
+        .resize(96, 96, { fit: "cover" })
+        .flatten({ background: BG })
+        .jpeg({ quality: 82 })
+        .toBuffer();
+      return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+    } catch {
+      // Try again, then fall back to the letter tile.
+    }
   }
+  return null;
 }
 
 function deltaText(current: number, previous: number, span: string) {
@@ -89,7 +100,7 @@ function deltaText(current: number, previous: number, span: string) {
   if (previous === 0) return null;
   const change = Math.round(((current - previous) / previous) * 100);
   if (change === 0) return `Unchanged vs the previous ${span}`;
-  return `${change > 0 ? "↑" : "↓"} ${Math.abs(change).toLocaleString("en-US")}% vs the previous ${span}`;
+  return `${change > 0 ? "Up" : "Down"} ${Math.abs(change).toLocaleString("en-US")}% vs the previous ${span}`;
 }
 
 /** Stacked layers (top apps, then everyone else) as smooth closed paths. */
@@ -132,9 +143,10 @@ export const Route = createFileRoute("/og/stats")({
           const search = validateStatsSearch(
             Object.fromEntries(new URL(request.url).searchParams),
           );
-          const [{ listings, activity }, { regular, bold }] = await Promise.all(
-            [getStoreActivity({ db, schema }), getFonts()],
-          );
+          const [{ listings, activity }, fonts] = await Promise.all([
+            getStoreActivity({ db, schema }),
+            getFonts(),
+          ]);
           const stats = storeStats(listings, activity, {
             range: search.range,
             metric: search.metric,
@@ -163,7 +175,7 @@ export const Route = createFileRoute("/og/stats")({
                 color: INK,
                 display: "flex",
                 flexDirection: "column",
-                fontFamily: "Inter",
+                fontFamily: "Mona Sans",
                 height: "100%",
                 position: "relative",
                 width: "100%",
@@ -220,12 +232,21 @@ export const Route = createFileRoute("/og/stats")({
                   position: "relative",
                 }}
               >
-                <div style={{ alignItems: "center", display: "flex", gap: 16 }}>
-                  <AtStoreMark size={44} />
+                <div style={{ alignItems: "center", display: "flex", gap: 18 }}>
+                  {/* Matches `AtStoreLogo`: "at·store" in Bricolage ExtraBold, accent dot. */}
                   <div
-                    style={{ display: "flex", fontSize: 28, fontWeight: 700 }}
+                    style={{
+                      display: "flex",
+                      fontFamily: "Bricolage Grotesque",
+                      fontSize: 38,
+                      fontWeight: 800,
+                      letterSpacing: "-0.025em",
+                      lineHeight: 1,
+                    }}
                   >
-                    ATStore
+                    at
+                    <span style={{ color: ACCENT, margin: "0 1px" }}>·</span>
+                    store
                   </div>
                   <div style={{ color: MUTED, display: "flex", fontSize: 28 }}>
                     Stats
@@ -250,9 +271,10 @@ export const Route = createFileRoute("/og/stats")({
                     <div
                       style={{
                         display: "flex",
-                        fontSize: 116,
-                        fontWeight: 700,
-                        letterSpacing: "-0.04em",
+                        fontFamily: "Bricolage Grotesque",
+                        fontSize: 120,
+                        fontWeight: 800,
+                        letterSpacing: "-0.035em",
                         lineHeight: 1,
                       }}
                     >
@@ -370,8 +392,24 @@ export const Route = createFileRoute("/og/stats")({
               width: WIDTH,
               height: HEIGHT,
               fonts: [
-                { name: "Inter", data: regular, weight: 400, style: "normal" },
-                { name: "Inter", data: bold, weight: 700, style: "normal" },
+                {
+                  name: "Bricolage Grotesque",
+                  data: fonts.title,
+                  weight: 800,
+                  style: "normal",
+                },
+                {
+                  name: "Mona Sans",
+                  data: fonts.regular,
+                  weight: 400,
+                  style: "normal",
+                },
+                {
+                  name: "Mona Sans",
+                  data: fonts.bold,
+                  weight: 700,
+                  style: "normal",
+                },
               ],
             },
           );
@@ -379,7 +417,10 @@ export const Route = createFileRoute("/og/stats")({
           return renderOg(svg, {
             width: WIDTH,
             height: HEIGHT,
-            cacheControl: "public, max-age=900",
+            // Don't let a card with a missing icon stick around in caches.
+            cacheControl: icons.every((icon, k) => icon || !top[k]?.iconUrl)
+              ? "public, max-age=900"
+              : "public, max-age=60",
           });
         } catch (error) {
           return new Response(
