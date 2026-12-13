@@ -417,7 +417,7 @@ async function handleGetListingAuth(url: URL) {
     .from(table)
     .leftJoin(discovery, eq(discovery.storeListingId, table.id))
     .leftJoin(probes, eq(probes.storeListingId, table.id))
-    .where(listingXrpcPublicWhere(table, eq(table.atUri, canonical)))
+    .where(listingXrpcPublicWhere(table, storeListingMatchesSubject(canonical)))
     .limit(1);
 
   if (!row) {
