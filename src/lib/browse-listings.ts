@@ -17,6 +17,7 @@ export interface BrowseListing {
   reviewCount: number;
   favoriteCount: number;
   productAccountHandle: string | null;
+  productAccountDid?: string | null;
   createdAt: string;
   updatedAt: string;
   /** Position in the server's "popular" ordering (trending score). */
@@ -25,8 +26,11 @@ export interface BrowseListing {
   dataNsids: Array<string>;
   /** Has a published `fyi.atstore.listing.detail` record (required for XRPC results). */
   hasAtUri: boolean;
+  atUri?: string | null;
   hasSourceLink: boolean;
   acceptsDonations: boolean;
+  /** OAuth client asks for ATProto Spaces (permissioned data) — `space:` scopes or bundles. */
+  supportsSpaces: boolean;
 }
 
 /** What a result row renders — the server only sends these fields for the current page. */
@@ -67,10 +71,16 @@ export const BROWSE_SORT_LABELS: Record<BrowseSort, string> = {
   alphabetical: "A–Z",
 };
 
-export const BROWSE_EXTRAS = ["open-source", "donations", "official"] as const;
+export const BROWSE_EXTRAS = [
+  "spaces",
+  "open-source",
+  "donations",
+  "official",
+] as const;
 export type BrowseExtra = (typeof BROWSE_EXTRAS)[number];
 
 export const BROWSE_EXTRA_LABELS: Record<BrowseExtra, string> = {
+  spaces: "Supports Spaces",
   "open-source": "Open source",
   donations: "Accepts donations",
   official: "Has official account",
@@ -290,6 +300,9 @@ export function listingHasExtra(
   extra: BrowseExtra,
 ): boolean {
   switch (extra) {
+    case "spaces": {
+      return listing.supportsSpaces;
+    }
     case "open-source": {
       return listing.hasSourceLink;
     }

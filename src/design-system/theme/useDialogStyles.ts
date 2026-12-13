@@ -18,12 +18,16 @@ const styles = stylex.create({
     animationDuration: animationDuration.default,
     animationName: animations.fadeIn,
     animationTimingFunction: animationTimingFunction.easeIn,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    backdropFilter: "blur(2px)",
+    backgroundColor: "light-dark(rgba(25, 24, 22, 0.4), rgba(0, 0, 0, 0.65))",
     opacity: {
       default: 1,
       ":is([data-exiting])": 0,
     },
-    position: "absolute",
+    // Fixed to the viewport: backdropFilter makes this the containing block
+    // for the fixed-position modal inside it, so a page-sized overlay would
+    // center the modal on the top of the page, offscreen once scrolled.
+    position: "fixed",
     transitionDuration: {
       ":is([data-exiting])": animationDuration.fast,
     },
@@ -33,14 +37,13 @@ const styles = stylex.create({
       ":is([data-exiting])": animationTimingFunction.easeIn,
     },
     zIndex: 100,
-    height: "var(--page-height)",
+    height: "var(--visual-viewport-height)",
     left: 0,
     top: 0,
     width: "100vw",
   },
   modal: {
-    borderRadius: radius.xl,
-    cornerShape: "squircle",
+    borderRadius: radius["2xl"],
     outline: "none",
     overflow: "hidden",
     boxShadow: shadow["lg"],

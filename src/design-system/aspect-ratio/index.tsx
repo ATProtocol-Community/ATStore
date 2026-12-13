@@ -13,7 +13,6 @@ const styles = stylex.create({
     position: "relative",
   },
   rounded: {
-    cornerShape: "squircle",
     borderBottomLeftRadius: radius.lg,
     borderBottomRightRadius: radius.lg,
     borderTopLeftRadius: radius.lg,
@@ -66,7 +65,7 @@ export function AspectRatioImage({
   ...props
 }: AspectRatioImageProps) {
   return (
-    <div {...stylex.props(styles.imageContainer, style)}>
+    <div {...stylex.props(styles.imageContainer)}>
       {/* eslint-disable-next-line jsx-a11y/alt-text */}
       <img {...props} {...stylex.props(styles.image, style)} />
       {children}

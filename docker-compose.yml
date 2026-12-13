@@ -9,6 +9,9 @@ services:
       TAP_SIGNAL_COLLECTION: fyi.atstore.listing.detail
       TAP_COLLECTION_FILTERS: >-
         fyi.atstore.listing.detail,
+        fyi.atstore.listing.sidecar,
+        community.lexicon.app.entry,
+        community.lexicon.app.profile,
         fyi.atstore.listing.review,
         fyi.atstore.listing.reviewReply,
         fyi.atstore.listing.favorite,

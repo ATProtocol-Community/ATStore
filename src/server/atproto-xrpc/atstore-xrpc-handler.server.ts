@@ -1,11 +1,20 @@
 import type { DirectoryListingCardXrpc } from "#/integrations/tanstack-query/api-directory-listings.functions";
-import type { ListingLink } from "#/lib/atproto/listing-record";
+import type {
+  ListingLink,
+  ListingTeamMember,
+} from "#/lib/atproto/listing-record";
 
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
 import { directoryListingXrpcHelpers } from "#/integrations/tanstack-query/api-directory-listings.functions";
 import { parseAtUriParts } from "#/lib/atproto/at-uri";
-import { ATSTORE_XRPC_METHOD, NSID } from "#/lib/atproto/nsids";
+import { storeListingMatchesSubject } from "#/lib/atproto/listing-subject";
+import {
+  ATSTORE_XRPC_METHOD,
+  COMMUNITY_APP_NSID,
+  GAMES_NSID,
+  NSID,
+} from "#/lib/atproto/nsids";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
 import {
   filterAndSortBrowseListings,
@@ -75,7 +84,12 @@ function listingDetailUriOrNull(uriRaw: string): string | null {
   }
   try {
     const { collection } = parseAtUriParts(trimmed);
-    return collection === NSID.listingDetail ? trimmed : null;
+    return collection === NSID.listingDetail ||
+      collection === GAMES_NSID.define ||
+      collection === COMMUNITY_APP_NSID.entry ||
+      collection === COMMUNITY_APP_NSID.profile
+      ? trimmed
+      : null;
   } catch {
     return null;
   }
@@ -214,6 +228,8 @@ function verifiedListingDetailSelect(table: typeof schema.storeListings) {
     ...LEGACY_DETAIL_SQL,
     appTags: table.appTags,
     links: table.links,
+    team: table.team,
+    listingType: table.listingType,
     createdAt: table.createdAt,
     updatedAt: table.updatedAt,
   };
@@ -223,6 +239,7 @@ type VerifiedListingDetailRowForXrpc = Parameters<
   (typeof directoryListingXrpcHelpers)["toListingCardXrpc"]
 >[0] & {
   links: unknown;
+  team: unknown;
   repoDid: string | null;
   migratedFromAtUri: string | null;
   productAccountDid: string | null;
@@ -236,8 +253,12 @@ type VerifiedListingDetailRowForXrpc = Parameters<
 };
 
 async function listingDetailXrpcPayload(row: VerifiedListingDetailRowForXrpc) {
-  const { toListingCardXrpc, computeIsStoreManaged, normalizeListingLinks } =
-    directoryListingXrpcHelpers;
+  const {
+    toListingCardXrpc,
+    computeIsStoreManaged,
+    normalizeListingLinks,
+    normalizeListingTeam,
+  } = directoryListingXrpcHelpers;
 
   const listing = listingCardXrpcJson(toListingCardXrpc(row));
   const isStoreManaged = await computeIsStoreManaged(row);
@@ -262,6 +283,7 @@ async function listingDetailXrpcPayload(row: VerifiedListingDetailRowForXrpc) {
       ...(link.label ? { label: link.label } : {}),
       uri: link.url,
     })),
+    team: normalizeListingTeam(row.team as Array<ListingTeamMember> | null),
   };
 }
 
@@ -274,7 +296,7 @@ async function fetchVerifiedListingDetailRowByUri(uriRaw: string) {
   const table = schema.storeListings;
   const { listingXrpcPublicWhere } = directoryListingXrpcHelpers;
 
-  const filter = eq(table.atUri, canonical);
+  const filter = storeListingMatchesSubject(canonical);
 
   const [row] = await db
     .select(verifiedListingDetailSelect(table))
@@ -460,7 +482,7 @@ async function handleListReviews(url: URL, request: Request) {
       productAccountDid: table.productAccountDid,
     })
     .from(table)
-    .where(listingXrpcPublicWhere(table, eq(table.atUri, canonical)))
+    .where(listingXrpcPublicWhere(table, storeListingMatchesSubject(canonical)))
     .limit(1);
 
   if (!listing) {

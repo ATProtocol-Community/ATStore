@@ -10,15 +10,12 @@ export async function resolveUrlToImageBytes(
   const raw = url.trim();
   if (raw.startsWith("http://") || raw.startsWith("https://")) {
     let res = await fetch(raw);
-    // Legacy bug: `blobLikeToBskyCdnUrl` used `mime.split('/').pop()` → `@xml` for some types;
-    // CDN 404s but the same blob often works with a raster suffix.
-    if (
-      !res.ok &&
-      res.status === 404 &&
-      raw.includes("cdn.bsky.app") &&
-      /@xml(?:\?|$)/.test(raw)
-    ) {
-      const alt = raw.replace(/@xml(\?|$)/, "@jpeg$1");
+    // Legacy bugs: `blobLikeToBskyCdnUrl` once emitted `@xml`, `@svg` and `@gif`
+    // suffixes, which the CDN rejects (404/400); the same blob works with a raster suffix.
+    if (!res.ok && raw.includes("cdn.bsky.app")) {
+      const alt = raw
+        .replace(/@xml(\?|$)/, "@jpeg$1")
+        .replace(/@(?:svg|gif)(\?|$)/, "@png$1");
       if (alt !== raw) {
         res = await fetch(alt);
       }

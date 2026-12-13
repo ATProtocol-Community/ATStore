@@ -17,12 +17,20 @@ import {
   LISTING_LINK_LABEL_MAX_LENGTH,
   LISTING_LINK_MAX_COUNT,
   LISTING_LINK_URL_MAX_LENGTH,
+  LISTING_TEAM_MAX_COUNT,
   normalizeListingLinks,
+  normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
-import { COLLECTION } from "#/lib/atproto/nsids";
+import { priorAtUrisKeepingCommunityUri } from "#/lib/atproto/listing-subject";
+import { COLLECTION, GAMES_NSID } from "#/lib/atproto/nsids";
+import { resolveAtprotoPdsBaseUrl } from "#/lib/atproto/resolve-atproto-pds";
+import { linkListingToGameDefine } from "#/lib/atproto/tap-game-sync";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
-import { and, eq } from "drizzle-orm";
+import { syncListingWebApp } from "#/lib/listing-web-app-sync";
+import { pruneReplacedProductAccountMentions } from "#/lib/trending/prune-replaced-product-account-mentions";
+import { and, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 /**
@@ -111,6 +119,18 @@ const listingLinkLexicon = z.object({
     }),
 });
 
+const listingTeamMemberLexicon = z.object({
+  did: z.string().trim().min(1).max(2048),
+  role: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((s) => {
+      if (s == null) return;
+      const t = String(s).trim();
+      return t || undefined;
+    }),
+});
+
 const listingBodySchema = z.object({
   slug: z.string().min(1),
   name: z.string(),
@@ -145,6 +165,19 @@ const listingBodySchema = z.object({
       message: "migratedFromAtUri must be an at:// URI",
     }),
   links: z.array(listingLinkLexicon).max(LISTING_LINK_MAX_COUNT).optional(),
+  team: z
+    .array(listingTeamMemberLexicon)
+    .max(LISTING_TEAM_MAX_COUNT)
+    .optional(),
+  game: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((s) => {
+      const t = s?.trim();
+      return t?.startsWith(`at://`) && t.includes(`/${GAMES_NSID.define}/`)
+        ? t
+        : undefined;
+    }),
 });
 
 export type ListingDetailParseResult =
@@ -254,6 +287,7 @@ export function tryParseListingDetailRecord(
   if (d.productAccountDid) rec.productAccountDid = d.productAccountDid;
   const migrated = d.migratedFromAtUri?.trim();
   if (migrated) rec.migratedFromAtUri = migrated;
+  if (d.game) rec.game = d.game;
   if (d.links?.length) {
     const normalized = normalizeListingLinks(
       d.links.map(
@@ -266,6 +300,10 @@ export function tryParseListingDetailRecord(
     );
     if (normalized.length > 0) rec.links = normalized;
   }
+  if (d.team?.length) {
+    const team = normalizeListingTeam(d.team);
+    if (team.length > 0) rec.team = team;
+  }
   return { ok: true, record: rec };
 }
 
@@ -274,6 +312,13 @@ export function parseListingDetailRecord(
 ): FyiAtstoreListingDetail | null {
   const r = tryParseListingDetailRecord(body);
   return r.ok ? r.record : null;
+}
+
+/** A record's own `updatedAt`, never in the future so a bad clock can't block later edits. */
+export function recordTimestamp(value: unknown): Date {
+  const now = new Date();
+  const parsed = typeof value === "string" ? new Date(value) : now;
+  return Number.isNaN(parsed.getTime()) || parsed > now ? now : parsed;
 }
 
 function atUriFor(did: string, rkey: string) {
@@ -285,11 +330,13 @@ function atUriFor(did: string, rkey: string) {
  * (handler-side claim has already updated the row to this exact `repoDid`+`rkey`); or the incoming
  * record satisfies the combined claim handshake — `claimPendingForDid` set on the existing row matches
  * the ingest repo DID **and** `migratedFromAtUri` points at the row's prior `at://<atstoreDid>/...rkey`.
+ * An owner-to-owner transfer passes the same handshake with lineage pointing at the previous owner's
+ * record; it keeps the row's current status instead of verifying it.
  *
  * Lineage alone is intentionally insufficient: anyone can write `migratedFromAtUri` referencing a
  * known store record. The DID handshake bounds verification to the user who initiated the claim.
  */
-function resolveListingVerificationStatus(input: {
+export function resolveListingVerificationStatus(input: {
   trustedPublisher: boolean;
   record: FyiAtstoreListingDetail;
   ingestRepoDid: string;
@@ -341,10 +388,9 @@ function resolveListingVerificationStatus(input: {
     return "unverified";
   }
   if (prior.collection !== COLLECTION.listingDetail) return "unverified";
-  if (prior.repo.trim() !== input.atstoreDid.trim()) return "unverified";
 
   /**
-   * Lineage must point at *this row's* prior store record (when we know it), not just any store
+   * Lineage must point at *this row's* prior record (when we know it), not just any store
    * record under the atstore DID. Without this, an attacker who knew any store rkey could forge a
    * lineage URI; the DID-pending check would still gate them, but pinning the rkey is cheap defense
    * in depth.
@@ -356,7 +402,100 @@ function resolveListingVerificationStatus(input: {
     return "unverified";
   }
 
-  return "verified";
+  if (prior.repo.trim() === input.atstoreDid.trim()) return "verified";
+
+  /**
+   * Owner-to-owner transfer (`claimProductListingToPds` transfer path): the server pins the previous
+   * owner's record in `migratedFromAtUri` before writing, so it must be present here. Moving the
+   * record doesn't change its review status — an unverified listing stays in the review queue.
+   */
+  if (!input.existingPriorAtUri) return "unverified";
+  return input.existingVerificationStatus === "verified"
+    ? "verified"
+    : "unverified";
+}
+
+/**
+ * Current `slug` of a listing.detail record on its PDS: `null` when the record is gone,
+ * `undefined` when the PDS can't be reached.
+ */
+async function fetchLiveListingSlug(
+  did: string,
+  rkey: string,
+): Promise<string | null | undefined> {
+  const pds = await resolveAtprotoPdsBaseUrl(did);
+  if (!pds) return undefined;
+  try {
+    const u = new URL("/xrpc/com.atproto.repo.getRecord", `${pds}/`);
+    u.searchParams.set("repo", did);
+    u.searchParams.set("collection", COLLECTION.listingDetail);
+    u.searchParams.set("rkey", rkey);
+    const res = await fetch(u, { signal: AbortSignal.timeout(10_000) });
+    if (res.status === 400 || res.status === 404) return null;
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as { value?: { slug?: unknown } };
+    return typeof data.value?.slug === "string" ? data.value.slug : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The upsert below matches rows by slug, but this record may already be mirrored under a different
+ * slug (renamed listing). Inserting would then collide on `at_uri`, throw, and Tap would redeliver
+ * the event forever — holding back that repo's later events too.
+ *
+ * Whether the event is a real rename or a replayed pre-rename event is decided by the record as it
+ * is on the PDS right now (renames are rare, so the extra fetch is cheap). `updated_at` alone can't
+ * tell: admin moderation bumps it without touching the record.
+ *
+ * - Live record has a different slug (or is gone): stale replay — skip so the event is acked.
+ * - Live record matches and the slug is free: rename the row, then let the slug-based upsert run.
+ * - Live record matches but another listing owns the slug: skip; the row keeps its slug.
+ */
+async function resolveRecordSlugChange(
+  db: Database,
+  input: { did: string; rkey: string; record: FyiAtstoreListingDetail },
+): Promise<"continue" | "skip"> {
+  const { did, rkey, record } = input;
+  const t = schema.storeListings;
+  const [row] = await db
+    .select({ id: t.id, slug: t.slug, updatedAt: t.updatedAt })
+    .from(t)
+    .where(and(eq(t.repoDid, did), eq(t.rkey, rkey)))
+    .limit(1);
+  if (!row || row.slug === record.slug) return "continue";
+
+  const liveSlug = await fetchLiveListingSlug(did, rkey);
+  const isCurrent =
+    liveSlug === undefined
+      ? // PDS unreachable — fall back to comparing timestamps.
+        new Date(record.updatedAt) > row.updatedAt
+      : liveSlug === record.slug;
+  if (!isCurrent) {
+    console.log(
+      `[tap-ingest] skip stale listing ${atUriFor(did, rkey)} — event slug=${record.slug}, live record slug=${liveSlug ?? "(unknown)"}, row slug=${row.slug}`,
+    );
+    return "skip";
+  }
+
+  const [taken] = await db
+    .select({ id: t.id })
+    .from(t)
+    .where(eq(t.slug, record.slug))
+    .limit(1);
+  if (taken) {
+    console.warn(
+      `[tap-ingest] skip listing ${atUriFor(did, rkey)} — renamed to slug=${record.slug}, which another listing (${taken.id}) owns; keeping slug=${row.slug}`,
+    );
+    return "skip";
+  }
+
+  await db.update(t).set({ slug: record.slug }).where(eq(t.id, row.id));
+  console.log(
+    `[tap-ingest] renamed listing ${row.id} slug ${row.slug} → ${record.slug}`,
+  );
+  return "continue";
 }
 
 /**
@@ -376,17 +515,97 @@ export async function upsertDirectoryListingFromTap(input: {
   const atstoreDidRaw = process.env.ATSTORE_REPO_DID?.trim() ?? null;
   const atstoreDid = atstoreDidRaw?.startsWith("did:") ? atstoreDidRaw : null;
 
+  const slugChange = await resolveRecordSlugChange(db, {
+    did,
+    rkey,
+    record,
+  });
+  if (slugChange === "skip") return;
+
   const [existingRow] = await db
     .select({
       claimPendingForDid: schema.storeListings.claimPendingForDid,
       migratedFromAtUri: schema.storeListings.migratedFromAtUri,
+      priorAtUris: schema.storeListings.priorAtUris,
+      productAccountDid: schema.storeListings.productAccountDid,
       repoDid: schema.storeListings.repoDid,
       rkey: schema.storeListings.rkey,
       verificationStatus: schema.storeListings.verificationStatus,
+      atUri: schema.storeListings.atUri,
+      gameDefineAtUri: schema.storeListings.gameDefineAtUri,
+      communityAtUri: schema.storeListings.communityAtUri,
+      sourceUpdatedAt: schema.storeListings.sourceUpdatedAt,
     })
     .from(schema.storeListings)
     .where(eq(schema.storeListings.slug, record.slug))
     .limit(1);
+
+  /**
+   * A claim or transfer moved this listing to another repo, but the record it moved from can still
+   * exist (the store copy after a claim; a previous owner's copy if cleanup failed). A replay of it
+   * would otherwise match by slug and hand the row back to the old repo.
+   */
+  if (
+    existingRow &&
+    existingRow.repoDid !== did &&
+    (existingRow.migratedFromAtUri === atUri ||
+      existingRow.priorAtUris.includes(atUri))
+  ) {
+    console.log(
+      `[tap-ingest] skip superseded listing ${atUri} slug=${record.slug} — row now lives at ${existingRow.atUri ?? "(unknown)"}`,
+    );
+    return;
+  }
+
+  /**
+   * Once a listing has community records, they and `listing.detail` both describe it. Whichever was
+   * updated last wins, so a replay of an older detail must not undo a newer community edit.
+   */
+  const recordUpdatedAt = recordTimestamp(record.updatedAt);
+  if (
+    existingRow?.communityAtUri &&
+    existingRow.repoDid === did &&
+    existingRow.rkey === rkey &&
+    existingRow.sourceUpdatedAt &&
+    recordUpdatedAt < existingRow.sourceUpdatedAt
+  ) {
+    console.log(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — a newer community record is already applied`,
+    );
+    return;
+  }
+
+  /**
+   * Game-only rows (backed by `games.atmosphere.define`) share the slug namespace. A listing.detail
+   * may only take one over when it is from a trusted publisher or explicitly declares that game —
+   * otherwise any record reusing the slug would hijack the game's page, reviews, and favorites.
+   */
+  if (
+    existingRow?.gameDefineAtUri &&
+    existingRow.atUri === existingRow.gameDefineAtUri &&
+    !trustedPublisher &&
+    record.game !== existingRow.gameDefineAtUri
+  ) {
+    console.warn(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — slug belongs to game ${existingRow.gameDefineAtUri}`,
+    );
+    return;
+  }
+  /**
+   * The same goes for apps listed from another account's community.lexicon.app record: only that
+   * account (or a trusted publisher) may turn it into a listing.detail listing.
+   */
+  if (
+    existingRow &&
+    isCommunityOnlyListing(existingRow) &&
+    existingRow.repoDid !== did &&
+    !trustedPublisher
+  ) {
+    console.warn(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — slug belongs to community app ${existingRow.atUri}`,
+    );
+    return;
+  }
   const existingClaimPendingForDid =
     existingRow?.claimPendingForDid?.trim() ?? null;
   const existingPriorAtUri = existingRow?.migratedFromAtUri?.trim() ?? null;
@@ -447,6 +666,7 @@ export async function upsertDirectoryListingFromTap(input: {
 
   const migratedFromAtUri = record.migratedFromAtUri?.trim() ?? null;
   const links = normalizeListingLinks(record.links ?? null);
+  const team = normalizeListingTeam(record.team ?? null);
 
   try {
     await db
@@ -469,10 +689,12 @@ export async function upsertDirectoryListingFromTap(input: {
         verificationStatus,
         appTags,
         links,
+        team,
         productAccountDid: productDid,
         productAccountHandle,
         migratedFromAtUri,
         claimPendingForDid: claimPendingForDidNext,
+        sourceUpdatedAt: recordUpdatedAt,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -494,10 +716,22 @@ export async function upsertDirectoryListingFromTap(input: {
           verificationStatus,
           appTags,
           links,
+          team,
           productAccountDid: productDid,
           productAccountHandle,
           migratedFromAtUri,
           claimPendingForDid: claimPendingForDidNext,
+          sourceUpdatedAt: recordUpdatedAt,
+          /** The listing moved to another repo, so its community records didn't come with it. */
+          ...(existingRow && existingRow.repoDid !== did
+            ? {
+                priorAtUris: priorAtUrisKeepingCommunityUri(
+                  schema.storeListings,
+                ),
+                communityAtUri: null,
+                communityRemovedAt: null,
+              }
+            : {}),
           updatedAt: now,
         },
       });
@@ -535,6 +769,52 @@ export async function upsertDirectoryListingFromTap(input: {
     .where(eq(schema.storeListings.slug, record.slug))
     .limit(1);
 
+  if (saved?.id && record.game && verificationStatus === "verified") {
+    try {
+      await linkListingToGameDefine({
+        db,
+        listingId: saved.id,
+        defineAtUri: record.game,
+      });
+    } catch (linkError) {
+      console.warn(
+        `[tap-ingest] game link failed slug=${record.slug} game=${record.game}`,
+        linkError,
+      );
+    }
+  }
+
+  /** Product account replaced by a record edited outside the app (in-app edits prune directly). */
+  if (
+    saved?.id &&
+    existingRow &&
+    (existingRow.productAccountDid ?? null) !== productDid
+  ) {
+    try {
+      await pruneReplacedProductAccountMentions(db, saved.id);
+    } catch (pruneError) {
+      console.warn(
+        `[tap-ingest] mention prune failed slug=${record.slug} id=${saved.id}`,
+        pruneError,
+      );
+    }
+  }
+
+  if (saved?.id && verificationStatus !== "rejected") {
+    try {
+      await syncListingWebApp(
+        db,
+        { id: saved.id, externalUrl: record.externalUrl ?? null },
+        { onlyIfUrlChanged: true },
+      );
+    } catch (webAppError) {
+      console.warn(
+        `[tap-ingest] web app check failed slug=${record.slug} id=${saved.id}`,
+        webAppError,
+      );
+    }
+  }
+
   if (saved?.id) {
     try {
       await refreshListingPageSnapshot(db, saved.id);
@@ -551,7 +831,7 @@ export async function upsertDirectoryListingFromTap(input: {
  * Detect a Postgres `unique_violation` (SQLSTATE 23505) on `store_listings_source_url_idx`.
  * Drizzle wraps driver errors in `DrizzleQueryError`, so the Postgres error lives on `.cause`.
  */
-function isSourceUrlUniqueViolation(err: unknown): boolean {
+export function isSourceUrlUniqueViolation(err: unknown): boolean {
   const seen = new Set<unknown>();
   let cur: unknown = err;
   while (cur && typeof cur === "object" && !seen.has(cur)) {
@@ -590,7 +870,12 @@ export async function markListingRemovedFromTap(input: {
   const [superseded] = await db
     .select({ id: schema.storeListings.id })
     .from(schema.storeListings)
-    .where(eq(schema.storeListings.migratedFromAtUri, deletedAtUri))
+    .where(
+      or(
+        eq(schema.storeListings.migratedFromAtUri, deletedAtUri),
+        sql`${deletedAtUri} = ANY(${schema.storeListings.priorAtUris})`,
+      ),
+    )
     .limit(1);
 
   if (superseded) {

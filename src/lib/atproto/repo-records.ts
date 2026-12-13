@@ -11,7 +11,7 @@ import type { FyiAtstoreListingDetail } from "#/lib/atproto/listing-record";
 import { ComAtprotoRepoCreateRecord } from "@atcute/atproto";
 import { ok } from "@atcute/client";
 import * as TID from "@atcute/tid";
-import { COLLECTION, NSID } from "#/lib/atproto/nsids";
+import { COLLECTION, GAMES_NSID, NSID } from "#/lib/atproto/nsids";
 
 type RepoCreateRecordInput = InferInput<
   (typeof ComAtprotoRepoCreateRecord.mainSchema.input)["schema"]
@@ -341,6 +341,30 @@ export async function putListingFavoriteRecord(
   });
 }
 
+/** Create a `games.atmosphere.fave` (TID key) — how favorites on game listings are stored. */
+export async function createGameFaveRecord(
+  client: Client,
+  repo: string,
+  input: { game: string; createdAt: string },
+): Promise<{ uri: string; rkey: string }> {
+  const rkey = TID.now();
+  const res = await ok(
+    client.call(ComAtprotoRepoCreateRecord, {
+      input: lexCreateRecordInput({
+        repo,
+        collection: COLLECTION.gameFave,
+        rkey,
+        record: {
+          $type: GAMES_NSID.fave,
+          game: input.game,
+          createdAt: input.createdAt,
+        },
+      }),
+    }),
+  );
+  return { uri: res.uri, rkey };
+}
+
 export async function hasListingFavoriteRecord(
   client: Client,
   repo: string,
@@ -383,6 +407,32 @@ export async function putListingReviewRecord(
     rkey,
     record,
   });
+}
+
+/**
+ * Current value of any record, or null when it doesn't exist. Other failures throw: callers use
+ * this to choose between creating and updating, and must not mistake an outage for "not there".
+ */
+export async function getRepoRecord(
+  client: Client,
+  repo: string,
+  collection: string,
+  rkey: string,
+): Promise<{ value: Record<string, unknown>; cid: string | undefined } | null> {
+  const res = await client.get("com.atproto.repo.getRecord", {
+    params: lexGetRecordParams({ repo, collection, rkey }),
+  });
+  if (res.ok) {
+    return {
+      value: res.data.value as Record<string, unknown>,
+      cid: res.data.cid,
+    };
+  }
+  // Some PDSes report a missing record as a generic 400/404 instead of `RecordNotFound`.
+  if (res.status === 400 || res.status === 404) return null;
+  throw new Error(
+    `getRecord ${collection}/${rkey} failed: ${res.status} ${res.data?.error ?? ""}`,
+  );
 }
 
 /**

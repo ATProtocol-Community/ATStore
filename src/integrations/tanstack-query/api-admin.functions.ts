@@ -9,6 +9,7 @@ import {
   fetchBlueskyHandleForDid,
   fetchBlueskyPublicProfileFields,
 } from "#/lib/bluesky-public-profile";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
 import { sqlCategorySlugsHasProtocolBrowseableSegment } from "#/lib/product-claim-eligibility";
 import {
@@ -33,7 +34,7 @@ import { z } from "zod";
 
 import { dbMiddleware } from "./db-middleware";
 
-const HOME_HERO_SLOT_COUNT = 3;
+const HOME_HERO_SLOT_COUNT = 4;
 const RECENT_REVIEWS_LIMIT = 200;
 const RECENT_LISTINGS_LIMIT = 200;
 const ADMIN_OVERVIEW_REVIEWS_PREVIEW = 6;
@@ -185,6 +186,7 @@ const getAdminDashboard = createServerFn({ method: "GET" })
           screenshotUrls: listings.screenshotUrls,
           productAccountHandle: listings.productAccountHandle,
           verificationStatus: listings.verificationStatus,
+          listingType: listings.listingType,
           atUri: listings.atUri,
           updatedAt: listings.updatedAt,
         })
@@ -224,6 +226,7 @@ const getAdminDashboard = createServerFn({ method: "GET" })
           screenshotUrls: listings.screenshotUrls,
           productAccountHandle: listings.productAccountHandle,
           verificationStatus: listings.verificationStatus,
+          listingType: listings.listingType,
           atUri: listings.atUri,
           updatedAt: listings.updatedAt,
           lastRejectionReason: latestRejectionPerListing.reason,
@@ -481,10 +484,29 @@ const setListingVerification = createServerFn({ method: "POST" })
         .select({
           verificationStatus: table.verificationStatus,
           productAccountDid: table.productAccountDid,
+          heroImageUrl: table.heroImageUrl,
+          listingType: table.listingType,
+          atUri: table.atUri,
         })
         .from(table)
         .where(eq(table.id, data.listingId))
         .limit(1);
+
+      /**
+       * The listing form requires a hero, but records written straight to a PDS skip
+       * the form, so review is where the requirement is enforced. Games and apps listed
+       * from their community.lexicon.app record don't come from our form, so are exempt.
+       */
+      if (
+        data.status === "verified" &&
+        beforeRow != null &&
+        beforeRow.verificationStatus !== "verified" &&
+        beforeRow.listingType !== "game" &&
+        !isCommunityOnlyListing(beforeRow) &&
+        !httpsListingImageUrlOrNull(beforeRow.heroImageUrl)
+      ) {
+        throw new Error("A hero image is required to verify a listing.");
+      }
 
       priorVerificationStatus = beforeRow?.verificationStatus ?? undefined;
       priorProductAccountDid = beforeRow?.productAccountDid ?? undefined;

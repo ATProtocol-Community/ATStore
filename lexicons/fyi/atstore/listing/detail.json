@@ -119,15 +119,47 @@
             "maxLength": 8192,
             "description": "When this listing.detail record supersedes a prior record in another repo (e.g. moved from the AT Store publisher to a product owner PDS), the at:// URI of that prior fyi.atstore.listing.detail record."
           },
+          "game": {
+            "type": "string",
+            "format": "at-uri",
+            "maxLength": 8192,
+            "description": "AT URI of a games.atmosphere.define record (atmosphere.games) describing this listing as a game. Merges the game's data, reviews, and favorites onto this listing."
+          },
           "links": {
             "type": "array",
             "maxLength": 12,
-            "description": "Relevant links for the app, including trust/compliance, support, and project resources.",
+            "description": "Relevant links for the app, including app store pages, trust/compliance, support, and project resources.",
             "items": {
               "type": "ref",
               "ref": "#link"
             }
+          },
+          "team": {
+            "type": "array",
+            "maxLength": 24,
+            "description": "People behind the listing (developers, designers, and anyone else the owner wants to credit), in display order.",
+            "items": {
+              "type": "ref",
+              "ref": "#teamMember"
+            }
           }
+        }
+      }
+    },
+    "teamMember": {
+      "type": "object",
+      "required": ["did"],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did",
+          "description": "The team member's account."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 640,
+          "maxGraphemes": 64,
+          "description": "Free-form role on the team, e.g. 'Developer' or 'Design'."
         }
       }
     },
@@ -139,6 +171,8 @@
           "type": "string",
           "maxLength": 32,
           "knownValues": [
+            "appStore",
+            "playStore",
             "privacy",
             "terms",
             "support",
@@ -153,7 +187,7 @@
             "license",
             "other"
           ],
-          "description": "The kind of link."
+          "description": "The kind of link. 'appStore' and 'playStore' point at the Apple App Store and Google Play pages, and are shown as download buttons."
         },
         "url": {
           "type": "string",

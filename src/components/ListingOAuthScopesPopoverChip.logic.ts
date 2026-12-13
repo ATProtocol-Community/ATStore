@@ -16,6 +16,7 @@ type ScopeBucket =
   | "repo"
   | "blob"
   | "api"
+  | "space"
   | "transitional"
   | "other";
 
@@ -25,6 +26,7 @@ export const BUCKET_LABEL: Record<ScopeBucket, string> = {
   repo: "Manage records",
   blob: "Files & blobs",
   api: "API",
+  space: "Permissioned spaces",
   transitional: "Legacy broad access",
   other: "Other",
 };
@@ -35,6 +37,7 @@ const BUCKET_ORDER: Array<ScopeBucket> = [
   "repo",
   "blob",
   "api",
+  "space",
   "transitional",
   "other",
 ];
@@ -89,6 +92,7 @@ function scopeTokenBucket(token: string): ScopeBucket {
   if (res === "repo") return "repo";
   if (res === "blob") return "blob";
   if (res === "rpc") return "api";
+  if (res === "space") return "space";
   return "other";
 }
 

@@ -4,6 +4,8 @@
  * `pnpm oauth:detect-scopes`) and upsert into `store_listing_oauth_probes`.
  * When `store_listing_oauth_discovery.client_metadata_url` is set, that URL is
  * probed first; on failure we fall back to `store_listings.external_url`.
+ * Also checks whether each listing is an installable web app (the product page's Install
+ * button), the same as `pnpm listing:web-apps-sync`, so that needs no cron of its own.
  * After a non–dry-run pass completes, recomputes the `/apps/lexicons` hub snapshot
  * (`oauth_lexicon_hub_snapshot`) so the hub stays fast without on-demand HTTP.
  *
@@ -26,6 +28,7 @@
 import "dotenv/config";
 import * as schema from "#/db/schema";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
+import { syncListingWebAppAndPage } from "#/lib/listing-web-app-sync";
 import { refreshOAuthLexiconHubSnapshot } from "#/lib/oauth-lexicon-hub-snapshot.server";
 import { probeOAuthListingAuth } from "#/lib/oauth-listing-auth-probe";
 import { extractOAuthLexiconKeysForStorefrontProbe } from "#/lib/oauth-scope-lexicon-keys";
@@ -305,6 +308,18 @@ async function main() {
         await persistSkipped(row);
         done++;
         continue;
+      }
+
+      if (!dryRun) {
+        try {
+          await syncListingWebAppAndPage(db, row);
+        } catch (error) {
+          log("warn", "web_app_check_failed", {
+            listingId: row.id,
+            slug: row.slug,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
 
       const orderedProbeUrls = discoveryUrl

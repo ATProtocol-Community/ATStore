@@ -1,9 +1,23 @@
+import type { Client } from "@atcute/client";
 import type { Database } from "#/db/index.server";
 import type { StoreListing } from "#/db/schema";
-import type { ListingLink } from "#/lib/atproto/listing-record";
+import type { CommunityTarget } from "#/lib/atproto/community-listing-records";
+import type {
+  GameDetails,
+  ListingType,
+} from "#/lib/atproto/game-define-record";
+import type {
+  FyiAtstoreListingDetail,
+  ListingLink,
+  ListingTeamMember,
+} from "#/lib/atproto/listing-record";
 import type { FundingDetail } from "#/lib/atproto/load-funding-summaries";
-import type { StoreListingPageSnapshotPayload } from "#/lib/listing-page-snapshot.types";
+import type {
+  SnapshotTeamMember,
+  StoreListingPageSnapshotPayload,
+} from "#/lib/listing-page-snapshot.types";
 import type { SummaryScopeHumanRow } from "#/lib/oauth-listing-auth-probe";
+import type { InstallableWebApp } from "#/lib/web-app-manifest";
 import type { AtprotoSessionContext } from "#/middleware/auth";
 import type { SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -12,25 +26,42 @@ import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import * as dbSchema from "#/db/schema";
+import { sessionAllowsCommunityRecords } from "#/integrations/auth/community-scope";
 import { parseAtUriParts } from "#/lib/atproto/at-uri";
+import { communityAppRecordsEnabled } from "#/lib/atproto/community-listing-records";
+import {
+  convertOwnedListings,
+  resolveOwnerCommunityTarget,
+} from "#/lib/atproto/community-owner-conversion";
 import { scheduleFundBackfillForProductDid } from "#/lib/atproto/fund-backfill";
 import {
   LISTING_LINK_LABEL_MAX_LENGTH,
   LISTING_LINK_MAX_COUNT,
   LISTING_LINK_URL_MAX_LENGTH,
+  LISTING_TEAM_MAX_COUNT,
+  LISTING_TEAM_ROLE_MAX_LENGTH,
   buildListingDetailRecordWithBlobs,
   normalizeListingLinks,
+  normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
+import {
+  priorAtUrisKeepingCommunityUri,
+  storeListingBelongsTo,
+} from "#/lib/atproto/listing-subject";
 import { loadFundingDetailForDid } from "#/lib/atproto/load-funding-summaries";
-import { COLLECTION, NSID } from "#/lib/atproto/nsids";
+import { COLLECTION, GAMES_NSID, NSID } from "#/lib/atproto/nsids";
 import {
   createAtstorePublishClient,
+  createListingRecords,
+  deleteListingRecords,
   getAtstoreRepoDid,
+  prepareListingImages,
   publishDirectoryListingDetail,
   publishOwnedListingDetail,
+  removeStoreCommunityRecords,
 } from "#/lib/atproto/publish-directory-listing";
 import {
-  createListingDetailRecord,
+  createGameFaveRecord,
   createListingReviewRecord,
   createListingReviewReplyRecord,
   deleteRecord,
@@ -43,6 +74,10 @@ import {
 import { resolveUrlToImageBytes } from "#/lib/atproto/resolve-image-bytes";
 import { canonicalStandardSitePostUrl } from "#/lib/atproto/standard-site-canonical-url";
 import { scheduleStandardSiteBackfillForProductDid } from "#/lib/atproto/standard-site-verify-backfill";
+import {
+  deleteGameFaveFromTap,
+  upsertGameFaveFromTap,
+} from "#/lib/atproto/tap-game-sync";
 import { scheduleGermDeclarationBackfillForProductDid } from "#/lib/atproto/tap-germ-declaration-sync";
 import {
   sqlReplyAuthorAllowedPredicate,
@@ -56,6 +91,7 @@ import {
   resolveBlueskyHandleToDid,
 } from "#/lib/bluesky-public-profile";
 import { bskyAppPostUrlFromAtUri } from "#/lib/bsky-app-urls";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { resolveGermDmHrefFromRecordJson } from "#/lib/germ-network-dm";
 import {
   httpsListingImageUrlOrNull,
@@ -66,6 +102,7 @@ import {
   computeOAuthLexiconHubData,
   getOAuthLexiconHubSnapshot,
 } from "#/lib/oauth-lexicon-hub-snapshot.server";
+import { PERMISSION_GRANT_SPACES_HEADING } from "#/lib/oauth-permission-grant-ui";
 import { oauthClientDistinctTokensFromPublishedScopeLine } from "#/lib/oauth-scope-include-parse";
 import {
   compareOAuthLexiconKeysForDisplayOrder,
@@ -79,9 +116,11 @@ import { findEligibleProductClaimsForDid } from "#/lib/product-claim-eligibility
 import { PRODUCT_REVIEW_PREVIEW_COUNT } from "#/lib/product-reviews";
 import { serializeForJsonColumn } from "#/lib/serialize-for-json-column";
 import { trendingScoreSortEnabled } from "#/lib/trending/config";
+import { pruneReplacedProductAccountMentions } from "#/lib/trending/prune-replaced-product-account-mentions";
 import {
   adminFnMiddleware,
   getAtprotoSessionForRequest,
+  getStoredAtprotoClientForDid,
 } from "#/middleware/auth";
 import {
   and,
@@ -94,6 +133,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  max,
   ne,
   or,
   sql,
@@ -114,6 +154,7 @@ import {
   suggestedTagsForListing,
 } from "../../lib/app-tags";
 import {
+  getDataGroupKey,
   queryBrowseListings,
   validateBrowseSearch,
 } from "../../lib/browse-listings";
@@ -128,6 +169,7 @@ import {
   shouldOmitUrlMentionsForBlueskyPlatformListing,
 } from "../../lib/directory-categories";
 import {
+  RESERVED_STORE_LISTING_SLUGS,
   buildDirectoryListingSlug,
   getDirectoryListingSlug,
   getLegacyDirectoryListingId,
@@ -144,6 +186,7 @@ import {
   sanitizeListingTagline,
 } from "../../lib/listing-copy";
 import { buildFallbackOgImageUrl } from "../../lib/og-meta";
+import { storeStats, validateStatsSearch } from "../../lib/store-stats";
 import { dbMiddleware } from "./db-middleware";
 
 /** Columns only on legacy `directory_listings`; absent on `store_listings` — selected as null for UI types. */
@@ -161,6 +204,27 @@ const storeListingLegacyDetailColumns = {
 function listingPublicWhere(table: typeof dbSchema.storeListings, extra?: SQL) {
   const pub = eq(table.verificationStatus, "verified");
   return extra ? and(pub, extra) : pub;
+}
+
+/**
+ * The listing's own OAuth client asks for ATProto Spaces (permissioned data): a `space:…` token
+ * in its published client `scope` line, or an `include:` permission set with a
+ * `resource: "space"` entry. Deliberately ignores `oauth_scopes_distinct`, which also merges the
+ * authorization server's `scopes_supported` — a Spaces-capable PDS would flag every app.
+ *
+ * Bundle rows probed before the probe knew about spaces fell through to the generic
+ * "Technical permission" heading followed by a `resource: space.` line, so match that too.
+ */
+function sqlProbeRequestsSpaces(
+  probe: typeof dbSchema.storeListingOAuthProbes,
+): SQL<boolean> {
+  const bundleLines =
+    "$.summary.scopeHumanReadable[*].includePermissionSet.structuredLines[*]";
+  const spaceBundlePath = `${bundleLines} ? (@ == ${JSON.stringify(PERMISSION_GRANT_SPACES_HEADING)} || @ == "resource: space.")`;
+  return sql<boolean>`(
+    coalesce(${probe.clientScopeRawLine} ~* '(^|\\s)space:', false)
+    or coalesce(${probe.reportJson} @? ${spaceBundlePath}::jsonpath, false)
+  )`;
 }
 
 /** Verified public listings exposed over directory XRPC — must have a published listing.detail AT URI. */
@@ -255,6 +319,8 @@ type DirectoryListingRow = {
   reviewCount: number;
   averageRating: number | null;
   productAccountHandle: string | null;
+  /** Present when selected via {@link getListingSelect}; absent rows are apps. */
+  listingType?: string;
 };
 
 type CategoryAccent = DirectoryCategoryAccent;
@@ -281,6 +347,8 @@ export interface DirectoryListingCard {
   productAccountHandle: string | null;
   /** Editorial app tags (e.g. developer tool, social). */
   appTags: Array<string>;
+  /** `game` for atmosphere.games-backed listings. Optional: cached snapshot cards predate it. */
+  listingType?: ListingType;
 }
 
 /** Listing card shape for directory XRPC responses (`uri` only — no store UUID/slug). */
@@ -328,6 +396,11 @@ export interface DirectoryListingDetail extends DirectoryListingCard {
   updatedAt: string | null;
   /** Trust/compliance/support/project links (see `fyi.atstore.listing.detail#link`). */
   links: Array<ListingLink>;
+  /**
+   * People behind the listing (`fyi.atstore.listing.detail#teamMember`), in display order.
+   * Profiles (handle, name, avatar) live on the page snapshot's `team`.
+   */
+  team: Array<ListingTeamMember>;
   /** OAuth / authorization metadata sampled from storefront link (see cron sync). Null if never probed. */
   oauthProbe: DirectoryListingOAuthProbe | null;
   /**
@@ -341,6 +414,10 @@ export interface DirectoryListingDetail extends DirectoryListingCard {
    * mirrored.
    */
   fundingDetail: FundingDetail | null;
+  /** `game` when backed by (or merged with) a `games.atmosphere.define` record. */
+  listingType: ListingType;
+  /** atmosphere.games data (status, developer, records it uses); null for plain apps. */
+  game: GameDetails | null;
 }
 
 /** Public-safe snapshot from `store_listing_oauth_probes` (+ optional human-readable scopes from report). */
@@ -639,6 +716,9 @@ export interface UserProfileReviewsPageData {
   displayName: string | null;
   handle: string | null;
   avatarUrl: string | null;
+  /** Bluesky profile banner and bio, when the public AppView has them. */
+  bannerUrl: string | null;
+  description: string | null;
   reviews: Array<DirectoryUserReview>;
   /** Germ DM URL when mirrored declaration + viewer policy allows; null otherwise. */
   germDmHref: string | null;
@@ -650,6 +730,9 @@ export interface DirectoryUserFavoriteListing {
   slug: string | null;
   iconUrl: string | null;
   tagline: string | null;
+  rating: number | null;
+  reviewCount: number;
+  appTags: Array<string>;
   favoritedAt: string;
 }
 
@@ -720,13 +803,60 @@ export interface DirectoryListingAppTagAssignment {
   rawCategoryHint: string | null;
 }
 
+/** Just enough of a listing to draw it in an icon stack. */
+export interface DirectoryListingIcon {
+  name: string;
+  iconUrl: string | null;
+}
+
+/** One `apps/<app>/<branch>` category in the home page ecosystem strip. */
+export interface DirectoryHomeEcosystemBranch {
+  id: string;
+  label: string;
+  count: number;
+  /** Most popular listings in the branch, for the icon stack. */
+  icons: Array<DirectoryListingIcon>;
+}
+
+/** A data producer (`app.bsky`, `site.standard`, …) and the apps that use its records. */
+export interface DirectoryHomeDataProducer {
+  /** First two NSID segments, the `/apps?data=` filter value. */
+  groupKey: string;
+  count: number;
+  icons: Array<DirectoryListingIcon>;
+}
+
 export interface DirectoryHomePageData {
-  featured: DirectoryListingCard;
-  spotlights: Array<DirectoryListingCard>;
+  /**
+   * The home hero: the first admin-picked hero listing with a hero image, then
+   * the admin promo, then the most popular app with an image.
+   */
+  featured: DirectoryListingCard & { externalUrl: string | null };
+  /** Top apps by trending score (games have their own row). */
   popular: Array<DirectoryListingCard>;
-  fresh: Array<DirectoryListingCard>;
-  promo: DirectoryListingCard | null;
+  /** Newest listings of any kind. */
+  fresh: Array<DirectoryListingCard & { createdAt: string }>;
+  /** Most popular games. */
+  games: Array<DirectoryListingCard>;
+  /** Most used app tags (without `games`, which is its own section). */
   tags: Array<DirectoryAppTagSummary>;
+  /** Distinct app tags in use, for "+N more". */
+  tagCount: number;
+  /** Public listing counts by kind. */
+  stats: { apps: number; games: number };
+  /** Bluesky's tool categories, largest first. */
+  blueskyEcosystem: {
+    /** Distinct listings across all branches. */
+    total: number;
+    branches: Array<DirectoryHomeEcosystemBranch>;
+  };
+  /** Data producers whose records are used by the most apps. */
+  dataProducers: Array<DirectoryHomeDataProducer>;
+  /** Apps whose OAuth client asks for ATProto Spaces (permissioned data). */
+  spaces: {
+    total: number;
+    listings: Array<DirectoryListingCard>;
+  };
 }
 
 const CATEGORY_ACCENTS: Array<CategoryAccent> = [
@@ -954,10 +1084,13 @@ function getListingDescription(row: DirectoryListingRow) {
 
 function toListingCard(row: DirectoryListingRow): DirectoryListingCard {
   const category = getCategoryLabel(row);
+  const isGame = row.listingType === "game";
   const tagline =
     sanitizeListingTagline(row.tagline) ||
     sanitizeListingTagline(row.fullDescription) ||
-    "Discover a polished Bluesky tool.";
+    (isGame
+      ? "A game on the Atmosphere."
+      : "Discover a polished Bluesky tool.");
   const slugs = row.categorySlugs ?? [];
   const reviewCount = row.reviewCount ?? 0;
   const averageRating = row.averageRating;
@@ -985,6 +1118,7 @@ function toListingCard(row: DirectoryListingRow): DirectoryListingCard {
     priceLabel: "GET",
     productAccountHandle: row.productAccountHandle ?? null,
     appTags: normalizeAppTags(row.appTags ?? []),
+    listingType: row.listingType === "game" ? "game" : "app",
   };
 }
 
@@ -1010,6 +1144,9 @@ type DirectoryListingDetailRow = DirectoryListingRow & {
   classificationReason: string | null;
   appTags: Array<string>;
   links: ListingLink[] | null;
+  team: ListingTeamMember[] | null;
+  listingType: string;
+  gameDetails: GameDetails | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -1117,6 +1254,23 @@ async function fetchStoreListingOAuthProbe(
     scopeHumanReadable,
     oauthLexiconKeys: row.oauthLexiconKeys ?? [],
   };
+}
+
+/** The listing's installable web app, if the last check of its current URL found one. */
+async function loadListingWebApp(
+  db: Database,
+  listingId: string,
+  externalUrl: string | null,
+): Promise<InstallableWebApp | null> {
+  const webApps = dbSchema.storeListingWebApps;
+  const [row] = await db
+    .select()
+    .from(webApps)
+    .where(eq(webApps.storeListingId, listingId))
+    .limit(1);
+  if (row?.status !== "installable" || !row.manifestUrl) return null;
+  if (row.probedUrl !== externalUrl?.trim()) return null;
+  return { manifestUrl: row.manifestUrl, manifestId: row.manifestId };
 }
 
 async function germDmHrefForMirroredRepoDid(input: {
@@ -1327,9 +1481,12 @@ function toListingDetail(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     links: normalizeListingLinks(row.links ?? null),
+    team: normalizeListingTeam(row.team ?? null),
     oauthProbe: options.oauthProbe,
     germDmHref: options.germDmHref,
     fundingDetail,
+    listingType: row.listingType === "game" ? "game" : "app",
+    game: row.listingType === "game" ? (row.gameDetails ?? null) : null,
   };
 }
 
@@ -1346,6 +1503,14 @@ function dedupeListings(rows: Array<DirectoryListingRow>) {
   });
 }
 
+const HOME_POPULAR_COUNT = 10;
+const HOME_FRESH_COUNT = 4;
+const HOME_GAME_COUNT = 4;
+const HOME_TAG_COUNT = 16;
+const HOME_DATA_PRODUCER_COUNT = 8;
+const HOME_ICON_STACK_COUNT = 4;
+const HOME_SPACES_COUNT = 4;
+
 function requireCards(
   cards: Array<DirectoryListingCard>,
   desiredCount: number,
@@ -1356,18 +1521,6 @@ function requireCards(
   }
 
   return cards.slice(0, desiredCount);
-}
-
-function resolveConfiguredHomeHeroRows(input: {
-  configuredRows: Array<DirectoryListingRow>;
-  fallbackRows: Array<DirectoryListingRow>;
-  desiredCount: number;
-}) {
-  if (input.configuredRows.length >= input.desiredCount) {
-    return input.configuredRows.slice(0, input.desiredCount);
-  }
-
-  return input.fallbackRows.slice(0, input.desiredCount);
 }
 
 function buildCategories(rows: Array<DirectoryListingRow>, limit = 4) {
@@ -1467,14 +1620,6 @@ function buildAppTagGroups(
     });
 }
 
-function isHomePageFeaturedAppRow(
-  row: Pick<DirectoryListingRow, "categorySlugs">,
-) {
-  return row.categorySlugs.some(
-    (slug) => slug.startsWith("apps/") && slug.split("/").length === 2,
-  );
-}
-
 function isBrowseableProtocolRow(
   row: Pick<DirectoryListingRow, "categorySlugs">,
 ) {
@@ -1497,20 +1642,101 @@ function getRootProtocolCategoryId(slug: string): string | null {
   return `protocol/${rootSegment}`;
 }
 
+function toListingIcon(listing: BrowseListing): DirectoryListingIcon {
+  return { name: listing.name, iconUrl: listing.iconUrl };
+}
+
+/**
+ * App tags on top-level apps, most used first. `games` is left out: games
+ * have their own home section and `/games` page.
+ */
 function buildHomePageTagSummaries(
-  rows: Array<DirectoryListingAppTagRow>,
-  limit = 4,
+  listings: ReadonlyArray<BrowseListing>,
 ): Array<DirectoryAppTagSummary> {
-  const groups = buildAppTagGroups(rows);
-
-  if (groups.length > 0) {
-    return groups.slice(0, limit).map(({ tag, count: listingCount }) => ({
-      tag,
-      count: listingCount,
-    }));
+  const counts = new Map<string, number>();
+  for (const listing of listings) {
+    if (!isBrowseableAppRow(listing)) continue;
+    for (const tag of new Set(listing.appTags)) {
+      if (tag === "games") continue;
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
   }
+  return [...counts.entries()]
+    .map(([tag, tagCount]) => ({ tag, count: tagCount }))
+    .toSorted(
+      (left, right) =>
+        right.count - left.count || left.tag.localeCompare(right.tag),
+    );
+}
 
-  throw new Error("No app tag summaries found");
+/** `apps/<app>/<branch>` categories under one app ecosystem, largest first. */
+function buildHomeEcosystemBranches(
+  listings: ReadonlyArray<BrowseListing>,
+  rootId: string,
+): DirectoryHomePageData["blueskyEcosystem"] {
+  const branches = new Map<string, Array<BrowseListing>>();
+  const members = new Set<string>();
+  for (const listing of listings) {
+    const ids = new Set(
+      listing.categorySlugs
+        .filter((slug) => slug.startsWith(`${rootId}/`))
+        .map((slug) => slug.split("/").slice(0, 3).join("/")),
+    );
+    for (const id of ids) {
+      const branch = branches.get(id) ?? [];
+      branch.push(listing);
+      branches.set(id, branch);
+      members.add(listing.id);
+    }
+  }
+  return {
+    total: members.size,
+    branches: [...branches.entries()]
+      .map(([id, branchListings]) => ({
+        id,
+        label: getDirectoryCategoryOption(id)?.label ?? id,
+        count: branchListings.length,
+        // Listings arrive in popular order.
+        icons: branchListings
+          .slice(0, HOME_ICON_STACK_COUNT)
+          .map((listing) => toListingIcon(listing)),
+      }))
+      .toSorted(
+        (left, right) =>
+          right.count - left.count || left.label.localeCompare(right.label),
+      ),
+  };
+}
+
+/** Data producers (by NSID group) whose records the most listings use. */
+function buildHomeDataProducers(
+  listings: ReadonlyArray<BrowseListing>,
+): Array<DirectoryHomeDataProducer> {
+  const producers = new Map<string, Array<BrowseListing>>();
+  for (const listing of listings) {
+    const groups = new Set(
+      listing.dataNsids.flatMap((nsid) => getDataGroupKey(nsid) ?? []),
+    );
+    for (const groupKey of groups) {
+      const users = producers.get(groupKey) ?? [];
+      users.push(listing);
+      producers.set(groupKey, users);
+    }
+  }
+  return [...producers.entries()]
+    .filter(([, users]) => users.length >= 2)
+    .map(([groupKey, users]) => ({
+      groupKey,
+      count: users.length,
+      icons: users
+        .slice(0, HOME_ICON_STACK_COUNT)
+        .map((listing) => toListingIcon(listing)),
+    }))
+    .toSorted(
+      (left, right) =>
+        right.count - left.count || left.groupKey.localeCompare(right.groupKey),
+    )
+    .slice(0, HOME_DATA_PRODUCER_COUNT);
 }
 
 /** Public listing card projection — never include `claim_pending_for_did` (server-only). */
@@ -1533,6 +1759,7 @@ function getListingSelect(table: typeof dbSchema.storeListings) {
     reviewCount: table.reviewCount,
     averageRating: table.averageRating,
     productAccountHandle: table.productAccountHandle,
+    listingType: table.listingType,
   };
 }
 
@@ -1943,46 +2170,45 @@ const getHomePageData = createServerFn({ method: "GET" })
     const homeHeroTable = context.schema.homePageHeroListings;
     const homePromoTable = context.schema.homePagePromoListing;
     const listingSelect = getListingSelect(table);
+    const topLevelApps = sqlCategorySlugsHasRootTwoSegment(
+      table.categorySlugs,
+      "apps",
+    );
 
     const [
       recentRows,
       newestRows,
-      tagRows,
+      gameRows,
+      kindCounts,
+      browseListings,
       configuredHomeHeroRows,
       configuredHomePromoRow,
+      spacesRows,
     ] = await Promise.all([
       context.db
         .select(listingSelect)
         .from(table)
-        .where(
-          listingPublicWhere(
-            table,
-            sqlCategorySlugsHasRootTwoSegment(table.categorySlugs, "apps"),
-          ),
-        )
+        .where(listingPublicWhere(table, topLevelApps))
         .orderBy(...orderByPopularListingSort(table))
-        .limit(30),
+        .limit(60),
       context.db
-        .select(listingSelect)
+        .select({ ...listingSelect, createdAt: table.createdAt })
         .from(table)
-        .where(
-          listingPublicWhere(
-            table,
-            sqlCategorySlugsHasRootTwoSegment(table.categorySlugs, "apps"),
-          ),
-        )
+        .where(listingPublicWhere(table, topLevelApps))
         .orderBy(desc(table.createdAt))
-        .limit(6),
+        .limit(HOME_FRESH_COUNT + 1),
       context.db
         .select(listingSelect)
         .from(table)
-        .where(
-          listingPublicWhere(
-            table,
-            sqlCategorySlugsHasRootTwoSegment(table.categorySlugs, "apps"),
-          ),
-        )
-        .orderBy(...orderByPopularListingSort(table)),
+        .where(listingPublicWhere(table, eq(table.listingType, "game")))
+        .orderBy(...orderByPopularListingSort(table))
+        .limit(HOME_GAME_COUNT),
+      context.db
+        .select({ listingType: table.listingType, count: count() })
+        .from(table)
+        .where(listingPublicWhere(table))
+        .groupBy(table.listingType),
+      getCachedBrowseListings(context),
       (async (): Promise<Array<DirectoryListingRow>> => {
         const configured = await context.db
           .select({
@@ -2002,10 +2228,7 @@ const getHomePageData = createServerFn({ method: "GET" })
           .where(
             listingPublicWhere(
               table,
-              and(
-                inArray(table.id, configuredListingIds),
-                sqlCategorySlugsHasRootTwoSegment(table.categorySlugs, "apps"),
-              ),
+              and(inArray(table.id, configuredListingIds), topLevelApps),
             ),
           )) as Array<DirectoryListingRow>;
 
@@ -2034,107 +2257,116 @@ const getHomePageData = createServerFn({ method: "GET" })
           .where(
             listingPublicWhere(
               table,
-              and(
-                eq(table.id, configured.listingId),
-                sqlCategorySlugsHasRootTwoSegment(table.categorySlugs, "apps"),
-              ),
+              and(eq(table.id, configured.listingId), topLevelApps),
             ),
           )
           .limit(1)) as Array<DirectoryListingRow>;
 
         return row ?? null;
       })(),
+      context.db
+        .select(listingSelect)
+        .from(table)
+        .innerJoin(
+          context.schema.storeListingOAuthProbes,
+          eq(context.schema.storeListingOAuthProbes.storeListingId, table.id),
+        )
+        .where(
+          listingPublicWhere(
+            table,
+            and(
+              sqlProbeRequestsSpaces(context.schema.storeListingOAuthProbes),
+              // `/apps` leaves protocol tooling out; match it so "See all" agrees.
+              sql`not ${sqlCategorySlugsMatchesLike(table.categorySlugs, "protocol/%")}`,
+            ),
+          ),
+        )
+        .orderBy(...orderByPopularListingSort(table))
+        .limit(HOME_SPACES_COUNT),
     ]);
 
     if (recentRows.length === 0) {
       throw new Error("No recent rows found");
     }
 
-    const dedupedRecentRows = dedupeListings(recentRows);
-    const dedupedRecentAppRows = dedupedRecentRows.filter((row) =>
-      isHomePageFeaturedAppRow(row),
+    const popularAppRows = dedupeListings(recentRows).filter(
+      (row) => row.listingType !== "game",
     );
-    const fallbackFeaturedSource =
-      dedupedRecentAppRows.find(
-        (row) =>
-          row.heroImageUrl || row.screenshotUrls.length > 0 || row.iconUrl,
-      ) || dedupedRecentAppRows[0];
 
-    const heroRows = resolveConfiguredHomeHeroRows({
-      configuredRows: dedupeListings(configuredHomeHeroRows),
-      fallbackRows: dedupedRecentAppRows,
-      desiredCount: 3,
-    });
-    const featuredSource = heroRows[0] ?? fallbackFeaturedSource;
+    // Admin-picked hero listings first (in order), then the admin promo, then
+    // popular apps; the hero block wants an image, so take the first that has one.
+    const featuredCandidates = dedupeListings([
+      ...configuredHomeHeroRows,
+      ...(configuredHomePromoRow ? [configuredHomePromoRow] : []),
+      ...popularAppRows,
+    ]);
+    const featuredSource =
+      featuredCandidates.find((row) => row.heroImageUrl) ??
+      featuredCandidates[0];
 
     if (!featuredSource) {
       throw new Error("No homepage featured listing found");
     }
 
-    const featured = toListingCard(featuredSource);
-    const remainingAppRows =
-      heroRows.length > 1
-        ? heroRows.slice(1)
-        : dedupedRecentAppRows.filter((row) => row.id !== featuredSource.id);
+    const [featuredLinks] = await context.db
+      .select({ externalUrl: table.externalUrl })
+      .from(table)
+      .where(eq(table.id, featuredSource.id))
+      .limit(1);
+    const featured = {
+      ...toListingCard(featuredSource),
+      externalUrl: featuredLinks?.externalUrl ?? null,
+    };
 
-    const spotlightRows = remainingAppRows.slice(0, 2);
-    const spotlights = requireCards(
-      spotlightRows.map((row) => toListingCard(row)),
-      2,
-      "homepage spotlights",
-    );
-
-    const popularRows = dedupedRecentRows
-      .filter((row) => row.id !== featuredSource.id)
-      .slice(0, 6);
     const popular = requireCards(
-      popularRows.map((row) => toListingCard(row)),
-      6,
+      popularAppRows
+        .filter((row) => row.id !== featuredSource.id)
+        .slice(0, HOME_POPULAR_COUNT)
+        .map((row) => toListingCard(row)),
+      HOME_POPULAR_COUNT,
       "homepage popular listings",
     );
 
-    const freshRows = dedupeListings(newestRows)
+    const fresh = newestRows
       .filter((row) => row.id !== featuredSource.id)
-      .slice(0, 3);
-    const fresh = requireCards(
-      freshRows.map((row) => toListingCard(row)),
-      3,
-      "homepage fresh listings",
-    );
+      .slice(0, HOME_FRESH_COUNT)
+      .map((row) => ({
+        ...toListingCard(row),
+        createdAt: row.createdAt.toISOString(),
+      }));
 
-    // Use the admin-configured promo when present; otherwise auto-pick a
-    // listing that isn't already shown elsewhere so the slot acts as a
-    // discovery surface rather than a re-feature.
-    const displayedListingIds = new Set<string>([
-      featuredSource.id,
-      ...spotlightRows.map((row) => row.id),
-      ...popularRows.map((row) => row.id),
-      ...freshRows.map((row) => row.id),
-    ]);
-    let promoSource: DirectoryListingRow | null = configuredHomePromoRow;
-    if (!promoSource) {
-      const promoCandidates = dedupedRecentAppRows.filter(
-        (row) => !displayedListingIds.has(row.id),
-      );
-      promoSource =
-        promoCandidates.find((row) => row.heroImageUrl) ??
-        promoCandidates.find(
-          (row) => row.screenshotUrls.length > 0 || row.iconUrl,
-        ) ??
-        promoCandidates[0] ??
-        null;
+    const games = gameRows.map((row) => toListingCard(row));
+
+    let gameCount = 0;
+    let appCount = 0;
+    for (const row of kindCounts) {
+      if (row.listingType === "game") gameCount += row.count;
+      else appCount += row.count;
     }
-    const promo = promoSource ? toListingCard(promoSource) : null;
 
-    const tags = buildHomePageTagSummaries(tagRows, 9);
+    const tagSummaries = buildHomePageTagSummaries(browseListings);
 
     return {
       featured,
-      spotlights,
       popular,
       fresh,
-      promo,
-      tags,
+      games,
+      tags: tagSummaries.slice(0, HOME_TAG_COUNT),
+      tagCount: tagSummaries.length,
+      stats: { apps: appCount, games: gameCount },
+      blueskyEcosystem: buildHomeEcosystemBranches(
+        browseListings,
+        "apps/bluesky",
+      ),
+      dataProducers: buildHomeDataProducers(
+        browseListings.filter((listing) => !isProtocolListing(listing)),
+      ),
+      spaces: {
+        total: browseListings.filter(
+          (listing) => listing.supportsSpaces && !isProtocolListing(listing),
+        ).length,
+        listings: spacesRows.map((row) => toListingCard(row)),
+      },
     } satisfies DirectoryHomePageData;
   });
 
@@ -2247,6 +2479,58 @@ const getAppsByTag = createServerFn({ method: "GET" })
 const getAppsByTagQueryOptions = queryOptions({
   queryKey: ["storeListings", "appsByTag"],
   queryFn: async () => getAppsByTag(),
+});
+
+/** A game listing card for `/games` — the shared card plus atmosphere.games fields. */
+export type DirectoryGameCard = DirectoryListingCard & {
+  favoriteCount: number;
+  gameStatus: string | null;
+  gameCategory: string | null;
+  gameTags: Array<string>;
+  developerName: string | null;
+  externalUrl: string | null;
+  createdAt: string;
+};
+
+/**
+ * Every public game listing (`listing_type = 'game'`) for the `/games` section — game-only rows
+ * from atmosphere.games and AT Store listings merged with a define record. Small enough to return
+ * whole; status / search filtering happens client-side.
+ */
+const getGamesDirectory = createServerFn({ method: "GET" })
+  .middleware([dbMiddleware])
+  .handler(async ({ context }) => {
+    const table = context.schema.storeListings;
+    const rows = await context.db
+      .select({
+        ...getListingSelect(table),
+        favoriteCount: table.favoriteCount,
+        gameDetails: table.gameDetails,
+        externalUrl: table.externalUrl,
+        createdAt: table.createdAt,
+      })
+      .from(table)
+      .where(listingPublicWhere(table, eq(table.listingType, "game")))
+      .orderBy(...orderByPopularListingSort(table))
+      .limit(1000);
+
+    return rows.map(
+      (row): DirectoryGameCard => ({
+        ...toListingCard(row),
+        favoriteCount: row.favoriteCount,
+        gameStatus: row.gameDetails?.status ?? null,
+        gameCategory: row.gameDetails?.category ?? null,
+        gameTags: row.gameDetails?.tags ?? [],
+        developerName: row.gameDetails?.developer?.name ?? null,
+        externalUrl: row.externalUrl,
+        createdAt: row.createdAt.toISOString(),
+      }),
+    );
+  });
+
+const getGamesDirectoryQueryOptions = queryOptions({
+  queryKey: ["storeListings", "games"],
+  queryFn: async () => getGamesDirectory(),
 });
 
 /**
@@ -2642,7 +2926,9 @@ async function loadBrowseListings(context: {
       favoriteCount: table.favoriteCount,
       createdAt: table.createdAt,
       updatedAt: table.updatedAt,
+      productAccountDid: table.productAccountDid,
       oauthLexiconKeys: probe.oauthLexiconKeys,
+      supportsSpaces: sqlProbeRequestsSpaces(probe),
     })
     .from(table)
     .leftJoin(probe, eq(probe.storeListingId, table.id))
@@ -2669,13 +2955,16 @@ async function loadBrowseListings(context: {
       reviewCount: card.reviewCount,
       favoriteCount: row.favoriteCount,
       productAccountHandle: card.productAccountHandle,
+      productAccountDid: row.productAccountDid,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       popularRank: index,
       dataNsids: [...new Set(dataNsids)],
       hasAtUri: Boolean(row.atUri?.trim()),
+      atUri: row.atUri?.trim() || null,
       hasSourceLink: linkTypes.has("source"),
       acceptsDonations: linkTypes.has("donate"),
+      supportsSpaces: row.supportsSpaces === true,
     };
   });
 }
@@ -2728,6 +3017,88 @@ const getBrowsePage = createServerFn({ method: "GET" })
     );
   });
 
+async function loadActivity(context: {
+  db: Database;
+  schema: typeof dbSchema;
+}) {
+  const {
+    storeListingReviews: r,
+    storeListingFavorites: f,
+    storeListingMentions: m,
+  } = context.schema;
+  const since = sql`now() - interval '105 weeks'`;
+  const day = (column: AnyPgColumn) =>
+    sql<string>`to_char(date_trunc(
+        case when ${column} >= date_trunc('hour', now(), 'UTC') - interval '336 hours' then 'hour' else 'day' end,
+        ${column} at time zone 'UTC'
+      ), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+  const inWindow = (column: AnyPgColumn) =>
+    sql`${column} between ${since} and now()`;
+  const byUrl = sql<boolean>`${m.matchType} = 'url'`;
+  const [favorites, reviews, mentions] = await Promise.all([
+    context.db
+      .select({
+        id: f.storeListingId,
+        day: day(f.favoriteCreatedAt),
+        count: count(),
+      })
+      .from(f)
+      .where(inWindow(f.favoriteCreatedAt))
+      .groupBy(f.storeListingId, day(f.favoriteCreatedAt)),
+    context.db
+      .select({
+        id: r.storeListingId,
+        day: day(r.reviewCreatedAt),
+        count: count(),
+      })
+      .from(r)
+      .where(inWindow(r.reviewCreatedAt))
+      .groupBy(r.storeListingId, day(r.reviewCreatedAt)),
+    context.db
+      .select({
+        id: m.storeListingId,
+        day: day(m.postCreatedAt),
+        byUrl,
+        count: count(),
+      })
+      .from(m)
+      .where(inWindow(m.postCreatedAt))
+      .groupBy(m.storeListingId, day(m.postCreatedAt), byUrl),
+  ]);
+  return { favorites, reviews, mentions };
+}
+
+// Share activity between the page and the JSON feed for the lifetime of the browse cache.
+const activityByCatalog = new WeakMap<
+  ReadonlyArray<BrowseListing>,
+  ReturnType<typeof loadActivity>
+>();
+
+export async function getStoreActivity(context: {
+  db: Database;
+  schema: typeof dbSchema;
+}) {
+  const catalog = await getCachedBrowseListings(context);
+  let activity = activityByCatalog.get(catalog);
+  if (!activity) {
+    activity = loadActivity(context);
+    activityByCatalog.set(catalog, activity);
+    activity.catch(() => activityByCatalog.delete(catalog));
+  }
+  return {
+    listings: catalog.filter((item) => !isProtocolListing(item)),
+    activity: await activity,
+  };
+}
+
+const getStoreStats = createServerFn({ method: "GET" })
+  .middleware([dbMiddleware])
+  .inputValidator(validateStatsSearch)
+  .handler(async ({ data, context }) => {
+    const { listings, activity } = await getStoreActivity(context);
+    return storeStats(listings, activity, data);
+  });
+
 function getBrowsePageQueryOptions(search: BrowseSearch) {
   return queryOptions({
     queryKey: ["storeListings", "browsePage", search],
@@ -2768,6 +3139,9 @@ const getDirectoryListingDetail = createServerFn({ method: "GET" })
         ...storeListingLegacyDetailColumns,
         appTags: table.appTags,
         links: table.links,
+        team: table.team,
+        listingType: table.listingType,
+        gameDetails: table.gameDetails,
         createdAt: table.createdAt,
         updatedAt: table.updatedAt,
       })
@@ -2823,6 +3197,9 @@ const getDirectoryListingDetailBySlug = createServerFn({ method: "GET" })
         ...storeListingLegacyDetailColumns,
         appTags: table.appTags,
         links: table.links,
+        team: table.team,
+        listingType: table.listingType,
+        gameDetails: table.gameDetails,
         createdAt: table.createdAt,
         updatedAt: table.updatedAt,
       })
@@ -3018,6 +3395,9 @@ async function selectDirectoryListingDetailRow(db: Database, whereClause: SQL) {
       ...storeListingLegacyDetailColumns,
       appTags: table.appTags,
       links: table.links,
+      team: table.team,
+      listingType: table.listingType,
+      gameDetails: table.gameDetails,
       createdAt: table.createdAt,
       updatedAt: table.updatedAt,
     })
@@ -3026,6 +3406,50 @@ async function selectDirectoryListingDetailRow(db: Database, whereClause: SQL) {
     .limit(1);
 
   return row ?? null;
+}
+
+/** Don't rebuild one listing's page snapshot more often than this. */
+const SNAPSHOT_MENTION_REFRESH_MIN_INTERVAL_MS = 60_000;
+const snapshotRefreshesInFlight = new Set<string>();
+
+/**
+ * The page snapshot (which holds the "On Bluesky" preview) is rebuilt when the
+ * listing, its reviews or its funding change, but the mentions watcher only
+ * inserts rows. If a newer mention exists than the snapshot, rebuild it in the
+ * background so the next view is current without slowing this one down
+ * (the rebuild calls the Bluesky API). One cheap indexed max() per view.
+ */
+async function refreshSnapshotIfMentionsAreNewer(
+  db: Database,
+  listingId: string,
+  refreshedAt: Date,
+) {
+  if (snapshotRefreshesInFlight.has(listingId)) return;
+  if (
+    Date.now() - refreshedAt.getTime() <
+    SNAPSHOT_MENTION_REFRESH_MIN_INTERVAL_MS
+  ) {
+    return;
+  }
+  const mentions = dbSchema.storeListingMentions;
+  const [latest] = await db
+    .select({ at: max(mentions.postCreatedAt) })
+    .from(mentions)
+    .where(eq(mentions.storeListingId, listingId));
+  if (!latest?.at || latest.at <= refreshedAt) return;
+
+  snapshotRefreshesInFlight.add(listingId);
+  void refreshListingPageSnapshot(db, listingId)
+    .catch((error: unknown) => {
+      console.error(
+        "[listing-snapshot] mention refresh failed",
+        listingId,
+        error,
+      );
+    })
+    .finally(() => {
+      snapshotRefreshesInFlight.delete(listingId);
+    });
 }
 
 export async function loadProductPageByListingId(
@@ -3042,15 +3466,29 @@ export async function loadProductPageByListingId(
   }
 
   let [snapshot] = await db
-    .select({ payload: dbSchema.storeListingPageSnapshots.payload })
+    .select({
+      payload: dbSchema.storeListingPageSnapshots.payload,
+      refreshedAt: dbSchema.storeListingPageSnapshots.refreshedAt,
+    })
     .from(dbSchema.storeListingPageSnapshots)
     .where(eq(dbSchema.storeListingPageSnapshots.storeListingId, listingId))
     .limit(1);
 
+  if (snapshot) {
+    await refreshSnapshotIfMentionsAreNewer(
+      db,
+      listingId,
+      snapshot.refreshedAt,
+    );
+  }
+
   if (!snapshot && (options?.refreshIfMissing ?? true)) {
     await refreshListingPageSnapshot(db, listingId);
     [snapshot] = await db
-      .select({ payload: dbSchema.storeListingPageSnapshots.payload })
+      .select({
+        payload: dbSchema.storeListingPageSnapshots.payload,
+        refreshedAt: dbSchema.storeListingPageSnapshots.refreshedAt,
+      })
       .from(dbSchema.storeListingPageSnapshots)
       .where(eq(dbSchema.storeListingPageSnapshots.storeListingId, listingId))
       .limit(1);
@@ -3185,6 +3623,9 @@ const getDirectoryListingDetailForOwnerEdit = createServerFn({
         ...storeListingLegacyDetailColumns,
         appTags: table.appTags,
         links: table.links,
+        team: table.team,
+        listingType: table.listingType,
+        gameDetails: table.gameDetails,
         createdAt: table.createdAt,
         updatedAt: table.updatedAt,
       })
@@ -3450,6 +3891,8 @@ const getUserProfileReviewsPageData = createServerFn({ method: "GET" })
         profile?.avatarUrl?.trim() ||
         enriched[0]?.authorAvatarUrl?.trim() ||
         null,
+      bannerUrl: profile?.bannerUrl ?? null,
+      description: profile?.description ?? null,
       reviews: enriched,
       germDmHref,
     } satisfies UserProfileReviewsPageData;
@@ -3479,6 +3922,9 @@ const getProfileFavoriteListings = createServerFn({ method: "GET" })
         slug: list.slug,
         iconUrl: list.iconUrl,
         tagline: list.tagline,
+        reviewCount: list.reviewCount,
+        averageRating: list.averageRating,
+        appTags: list.appTags,
         favoritedAt: fav.favoriteCreatedAt,
       })
       .from(fav)
@@ -3492,6 +3938,12 @@ const getProfileFavoriteListings = createServerFn({ method: "GET" })
       slug: row.slug,
       iconUrl: httpsListingImageUrlOrNull(row.iconUrl),
       tagline: row.tagline?.trim() || null,
+      rating:
+        row.averageRating == null
+          ? null
+          : Math.round(row.averageRating * 10) / 10,
+      reviewCount: row.reviewCount,
+      appTags: row.appTags,
       favoritedAt: row.favoritedAt.toISOString(),
     })) satisfies Array<DirectoryUserFavoriteListing>;
   });
@@ -3562,12 +4014,59 @@ const favoriteDirectoryListing = createServerFn({ method: "POST" })
       .select({
         id: t.id,
         atUri: t.atUri,
+        listingType: t.listingType,
+        gameDefineAtUri: t.gameDefineAtUri,
       })
       .from(t)
       .where(listingPublicWhere(t, eq(t.id, data.listingId)))
       .limit(1);
     if (!listing) {
       throw new Error("Listing not found.");
+    }
+
+    /**
+     * Games are favorited with atmosphere.games' own `games.atmosphere.fave`, so the favorite
+     * shows up there too. Mirrored right away: unfavorite needs the TID rkey from Postgres.
+     */
+    const game = listing.gameDefineAtUri?.trim();
+    if (listing.listingType === "game" && game) {
+      const fav = context.schema.storeListingFavorites;
+      const [existing] = await context.db
+        .select({ id: fav.id })
+        .from(fav)
+        .where(
+          and(
+            eq(fav.storeListingId, listing.id),
+            eq(fav.authorDid, session.did),
+          ),
+        )
+        .limit(1);
+      if (existing) return { ok: true as const };
+
+      const createdAt = new Date().toISOString();
+      let rkey: string;
+      try {
+        ({ rkey } = await createGameFaveRecord(session.client, session.did, {
+          game,
+          createdAt,
+        }));
+      } catch (error) {
+        // Sessions from before the `games.atmosphere.fave` scope was added can't write it.
+        console.warn(
+          `[favorite] games.atmosphere.fave create failed did=${session.did}`,
+          error,
+        );
+        throw new Error(
+          "Couldn't save this game to your favorites. Sign out and back in to allow AT Store to save game favorites, then try again.",
+        );
+      }
+      await upsertGameFaveFromTap({
+        db: context.db,
+        did: session.did,
+        rkey,
+        record: { $type: GAMES_NSID.fave, game, createdAt },
+      });
+      return { ok: true as const };
     }
 
     const subject = listing.atUri?.trim();
@@ -3601,12 +4100,38 @@ const unfavoriteDirectoryListing = createServerFn({ method: "POST" })
 
     const t = context.schema.storeListings;
     const [listing] = await context.db
-      .select({ id: t.id })
+      .select({ id: t.id, listingType: t.listingType })
       .from(t)
       .where(listingPublicWhere(t, eq(t.id, data.listingId)))
       .limit(1);
     if (!listing) {
       throw new Error("Listing not found.");
+    }
+
+    if (listing.listingType === "game") {
+      /** Remove every favorite this user has on the game — `games.atmosphere.fave` and legacy ones. */
+      const fav = context.schema.storeListingFavorites;
+      const rows = await context.db
+        .select({ atUri: fav.atUri })
+        .from(fav)
+        .where(
+          and(
+            eq(fav.storeListingId, listing.id),
+            eq(fav.authorDid, session.did),
+          ),
+        );
+      for (const row of rows) {
+        const { collection, rkey } = parseAtUriParts(row.atUri);
+        await deleteRecord(session.client, session.did, collection, rkey);
+        if (collection === COLLECTION.gameFave) {
+          await deleteGameFaveFromTap({
+            db: context.db,
+            did: session.did,
+            rkey,
+          });
+        }
+      }
+      if (rows.length > 0) return { ok: true as const };
     }
 
     await deleteRecord(
@@ -4452,7 +4977,10 @@ const deleteDirectoryListing = createServerFn({ method: "POST" })
     }
 
     const { client, repoDid } = await createAtstorePublishClient();
-    await deleteRecord(client, repoDid, COLLECTION.listingDetail, full.rkey);
+    await deleteListingRecords(client, repoDid, {
+      rkey: full.rkey,
+      communityAtUri: full.communityAtUri,
+    });
 
     return {
       id: data.id,
@@ -4523,7 +5051,10 @@ const deleteStoreManagedListing = createServerFn({ method: "POST" })
     }
 
     const { client, repoDid } = await createAtstorePublishClient();
-    await deleteRecord(client, repoDid, COLLECTION.listingDetail, full.rkey);
+    await deleteListingRecords(client, repoDid, {
+      rkey: full.rkey,
+      communityAtUri: full.communityAtUri,
+    });
 
     const t = context.schema.storeListings;
     await context.db.delete(t).where(eq(t.id, data.id));
@@ -4535,7 +5066,12 @@ const deleteOwnedProductListingInput = z.object({
   listingId: z.string().uuid(),
 });
 
-/** Delete a listing hosted on the signed-in user's PDS and remove the Postgres mirror row. */
+/**
+ * Delete a listing hosted on the signed-in user's PDS and remove the Postgres mirror row.
+ * A listing built from the owner's community.lexicon.app record is only removed from AT Store:
+ * that record is theirs and other directories read it. The same goes for a converted listing's
+ * community profile, which we never delete. Either is remembered so it isn't queued again.
+ */
 const deleteOwnedProductListing = createServerFn({ method: "POST" })
   .middleware([dbMiddleware])
   .inputValidator(deleteOwnedProductListingInput)
@@ -4553,21 +5089,36 @@ const deleteOwnedProductListing = createServerFn({ method: "POST" })
       );
     }
 
-    if (!full.rkey?.trim()) {
-      throw new Error(
-        "Listing has no AT Proto record (missing rkey). Nothing to delete.",
-      );
+    const communityOnly = isCommunityOnlyListing(full);
+    if (!communityOnly) {
+      if (!full.rkey?.trim()) {
+        throw new Error(
+          "Listing has no AT Proto record (missing rkey). Nothing to delete.",
+        );
+      }
+      await deleteListingRecords(session.client, session.did, {
+        rkey: full.rkey.trim(),
+        communityAtUri: full.communityAtUri,
+      });
     }
 
-    await deleteRecord(
-      session.client,
-      session.did,
-      COLLECTION.listingDetail,
-      full.rkey.trim(),
-    );
-
+    const dismissed = [
+      ...new Set(
+        [communityOnly ? full.atUri : null, full.communityAtUri].filter(
+          (uri): uri is string => Boolean(uri?.trim()),
+        ),
+      ),
+    ];
     const t = context.schema.storeListings;
-    await context.db.delete(t).where(eq(t.id, data.listingId));
+    await context.db.transaction(async (tx) => {
+      if (dismissed.length > 0) {
+        await tx
+          .insert(context.schema.communityAppDismissals)
+          .values(dismissed.map((atUri) => ({ atUri, repoDid: session.did })))
+          .onConflictDoNothing();
+      }
+      await tx.delete(t).where(eq(t.id, data.listingId));
+    });
 
     return { ok: true as const };
   });
@@ -5298,6 +5849,42 @@ const listingLinkInputSchema = z.object({
     .transform((s) => (s && s.length > 0 ? s : undefined)),
 });
 
+const listingTeamMemberInputSchema = z.object({
+  /** Bluesky handle (with or without `@`) or DID. */
+  actor: z.string().trim().min(1).max(2048),
+  role: z.string().trim().max(LISTING_TEAM_ROLE_MAX_LENGTH).optional(),
+});
+
+const listingTeamInputSchema = z
+  .array(listingTeamMemberInputSchema)
+  .max(LISTING_TEAM_MAX_COUNT)
+  .optional();
+
+/**
+ * Resolve the form's team rows (handles or DIDs) to `{ did, role }`. Throws a
+ * readable error naming the first handle that does not resolve.
+ */
+async function resolveListingTeamInput(
+  rows: ReadonlyArray<z.infer<typeof listingTeamMemberInputSchema>>,
+): Promise<Array<ListingTeamMember>> {
+  const resolved = await Promise.all(
+    rows.map(async (row) => {
+      const actor = row.actor.trim().replace(/^@+/, "");
+      if (!actor) return null;
+      const did = actor.startsWith("did:")
+        ? actor
+        : await resolveBlueskyHandleToDid(actor.toLowerCase());
+      if (!did) {
+        throw new Error(`Couldn't find @${actor} on Bluesky.`);
+      }
+      return { did, role: row.role };
+    }),
+  );
+  return normalizeListingTeam(
+    resolved.filter((m): m is NonNullable<typeof m> => m != null),
+  );
+}
+
 const updateOwnedProductListingInput = z.object({
   listingId: z.string().uuid(),
   name: z.string().trim().min(1).max(640),
@@ -5316,6 +5903,7 @@ const updateOwnedProductListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
 });
 
@@ -5353,6 +5941,7 @@ const createOwnedProductListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
 });
 
@@ -5419,18 +6008,6 @@ async function resolveStoreListingSlugOnSave(
 
 const USER_SLUG_MIN_LENGTH = 3;
 const USER_SLUG_MAX_LENGTH = 120;
-
-/**
- * Slugs that must never be user-assignable because they collide with sibling
- * `/products/*` routes (e.g. `/products/manage`, `/products/create`) or the
- * `$productId/edit` child segment. Kept in sync with `src/routes/_header-layout.products.*`.
- */
-const RESERVED_STORE_LISTING_SLUGS = new Set<string>([
-  "manage",
-  "create",
-  "new",
-  "edit",
-]);
 
 /**
  * Resolve the slug to persist on save, honoring an explicit owner-chosen value.
@@ -5605,6 +6182,10 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
     }
 
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team =
+      data.team === undefined
+        ? normalizeListingTeam(full.team)
+        : await resolveListingTeamInput(data.team);
 
     /**
      * Only `apps/<slug>` listings surface app tags; clear them otherwise so we don't
@@ -5634,6 +6215,7 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
       productAccountDid,
       productAccountHandle,
       links,
+      team,
       appTags,
     };
 
@@ -5642,6 +6224,10 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
       session.did,
       full,
       patch,
+      undefined,
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -5674,6 +6260,7 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
           productAccountHandle,
           atUri: uri,
           links,
+          team,
           appTags,
           ...verificationStatusPatch,
           updatedAt: now,
@@ -5692,10 +6279,38 @@ const updateOwnedProductListing = createServerFn({ method: "POST" })
       throw error;
     }
 
+    if ((full.productAccountDid ?? null) !== productAccountDid) {
+      await pruneReplacedProductAccountMentionsSafely(context.db, full.id);
+    }
     await refreshListingPageSnapshot(context.db, full.id);
 
     return { slug };
   });
+
+/** Where a listing the signed-in owner is creating or claiming goes, or null if they can't yet. */
+async function ownerCommunityTargetOrNull(
+  db: Database,
+  session: { did: string; client: Client; atprotoSession: unknown },
+  detail: FyiAtstoreListingDetail,
+  listingId: string | null = null,
+): Promise<CommunityTarget | "app.entry" | null> {
+  if (!(await sessionAllowsCommunityRecords(session.atprotoSession))) {
+    return null;
+  }
+  try {
+    const target = await resolveOwnerCommunityTarget(db, session.client, {
+      did: session.did,
+      // Unused for a profile; an entry takes the new listing's key when it is saved.
+      rkey: "",
+      listingId,
+      detail,
+    });
+    return target.format === "app.profile" ? target : "app.entry";
+  } catch (error) {
+    console.warn("[community-records] could not pick a format:", error);
+    return "app.entry";
+  }
+}
 
 const createOwnedProductListing = createServerFn({ method: "POST" })
   .middleware([dbMiddleware])
@@ -5772,6 +6387,7 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
 
     const now = new Date();
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team = await resolveListingTeamInput(data.team ?? []);
     /**
      * Only `apps/<slug>` listings carry app tags in the lexicon; other category kinds
      * drop them so we don't pin editorial tags onto protocol/app-tool records (mirrors
@@ -5793,6 +6409,7 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
       categorySlugs: [categorySlug],
       appTags,
       links,
+      team,
       atUri: null,
       repoDid: session.did,
       rkey: null,
@@ -5806,6 +6423,17 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
       productAccountHandleIgnoredAt: null,
       migratedFromAtUri: null,
       claimPendingForDid: null,
+      priorAtUris: [],
+      transferOfferedToDid: null,
+      transferOfferedToHandle: null,
+      transferOfferedAt: null,
+      listingType: "app",
+      gameDefineAtUri: null,
+      gameDefinePriorAtUris: [],
+      gameDetails: null,
+      communityAtUri: null,
+      communityRemovedAt: null,
+      sourceUpdatedAt: null,
       reviewCount: 0,
       averageRating: null,
       favoriteCount: 0,
@@ -5885,16 +6513,17 @@ const createOwnedProductListing = createServerFn({ method: "POST" })
     const { record } = await buildListingDetailRecordWithBlobs(
       session.client,
       draftRow,
-      blobOverrides,
+      await prepareListingImages(blobOverrides),
     );
     const createdAt = now.toISOString();
     record.createdAt = createdAt;
     record.updatedAt = createdAt;
 
-    const { uri } = await createListingDetailRecord(
+    const { uri } = await createListingRecords(
       session.client,
       session.did,
       record,
+      await ownerCommunityTargetOrNull(context.db, session, record),
     );
     return { uri, slug };
   });
@@ -6044,6 +6673,9 @@ const updateOwnedProductListingImage = createServerFn({ method: "POST" })
       full,
       undefined,
       blobOverrides,
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6106,6 +6738,9 @@ const removeOwnedProductListingHeroImage = createServerFn({ method: "POST" })
       full,
       undefined,
       { clearHero: true },
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6211,6 +6846,9 @@ const updateOwnedProductListingScreenshots = createServerFn({ method: "POST" })
       finalScreenshotOverrides === undefined
         ? undefined
         : { screenshots: finalScreenshotOverrides },
+      {
+        community: await sessionAllowsCommunityRecords(session.atprotoSession),
+      },
     );
 
     const now = new Date();
@@ -6227,6 +6865,13 @@ const updateOwnedProductListingScreenshots = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * Move a listing record onto the signed-in user's PDS. Two cases share the same handshake:
+ * - **Claim** — the listing is still on the store repo and its product account is the user.
+ * - **Transfer** — the current owner offered the listing to the user (`offerProductListingTransfer`).
+ *   The product account follows the record when it pointed at the previous owner, and the previous
+ *   owner's copy is removed afterwards (best effort; Tap skips it as superseded either way).
+ */
 const claimProductListingToPds = createServerFn({ method: "POST" })
   .middleware([dbMiddleware])
   .inputValidator(claimProductListingToPdsInput)
@@ -6238,12 +6883,25 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
 
     const full = await getFullDirectoryListing(context, data.listingId);
     const atstoreDid = await getAtstoreRepoDid();
+    const previousRepoDid = full.repoDid?.trim() ?? "";
 
-    if (full.productAccountDid?.trim() !== session.did) {
-      throw new Error("This listing is not associated with your account.");
-    }
-    if (full.repoDid?.trim() !== atstoreDid) {
-      throw new Error("This listing is not published on the store account.");
+    const isTransfer =
+      full.transferOfferedToDid?.trim() === session.did &&
+      previousRepoDid !== session.did;
+    if (isTransfer) {
+      if (!previousRepoDid) {
+        throw new Error("This listing has no current owner to transfer from.");
+      }
+      if (full.verificationStatus === "rejected") {
+        throw new Error("Rejected listings can't be transferred.");
+      }
+    } else {
+      if (full.productAccountDid?.trim() !== session.did) {
+        throw new Error("This listing is not associated with your account.");
+      }
+      if (previousRepoDid !== atstoreDid) {
+        throw new Error("This listing is not published on the store account.");
+      }
     }
 
     if (isBrowseableProtocolRow({ categorySlugs: full.categorySlugs ?? [] })) {
@@ -6260,9 +6918,9 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
 
     /**
      * Must match `atUriFor()` in tap-listing-sync so `markListingRemovedFromTap` can correlate
-     * delete events when Tap processes the store-repo tombstone before the claim finishes.
+     * delete events when Tap processes the old record's tombstone before the claim finishes.
      */
-    const canonicalOldAtUri = `at://${atstoreDid}/${COLLECTION.listingDetail}/${oldRkey}`;
+    const canonicalOldAtUri = `at://${previousRepoDid}/${COLLECTION.listingDetail}/${oldRkey}`;
 
     const { client } = session;
     const t = context.schema.storeListings;
@@ -6270,12 +6928,12 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
 
     /**
      * Set lineage + pending claimant DID *before* PDS writes:
-     * - lineage so a racing Tap delete for the store-repo tombstone hits the
+     * - lineage so a racing Tap delete for the old record's tombstone hits the
      *   `migratedFromAtUri` skip in `markListingRemovedFromTap`.
      * - `claimPendingForDid` so any Tap ingest of the new owner-PDS record
      *   passes the combined-lineage+DID handshake in `tap-listing-sync.ts`
      *   even if the firehose event arrives before our handler-side
-     *   `verified` update below lands.
+     *   update below lands.
      */
     await context.db
       .update(t)
@@ -6288,24 +6946,45 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
 
     try {
       /**
-       * Slug for directory URLs must stay aligned with the listing that lived on the store
-       * account. Prefer the authoritative `fyi.atstore.listing.detail` on the store PDS so the
-       * claimed record (and mirror row) cannot drift from the migrated-from listing if Postgres
-       * was ever out of sync.
+       * Slug for directory URLs must stay aligned with the listing being moved. Prefer the
+       * authoritative `fyi.atstore.listing.detail` on the old repo so the new record (and mirror
+       * row) cannot drift from the migrated-from listing if Postgres was ever out of sync.
        */
-      const priorOnStore = await fetchListingDetailRecord(
+      const priorRecord = await fetchListingDetailRecord(
         client,
-        atstoreDid,
+        previousRepoDid,
         oldRkey,
       );
       const inheritedSlug =
-        priorOnStore?.value.slug?.trim() || full.slug?.trim() || "";
+        priorRecord?.value.slug?.trim() || full.slug?.trim() || "";
       if (!inheritedSlug) {
         throw new Error(
           "This listing has no stable slug; cannot complete the claim.",
         );
       }
-      const rowForClaim: StoreListing = { ...full, slug: inheritedSlug };
+
+      /**
+       * A listing created without a product handle defaults its product account to the signer, so
+       * after a transfer the Updates feed and Bluesky link would keep pointing at the old owner.
+       * Follow the record in that case; an explicitly chosen product account stays put.
+       */
+      const productAccountFollowsOwner =
+        isTransfer &&
+        (!full.productAccountDid?.trim() ||
+          full.productAccountDid.trim() === previousRepoDid);
+      const productAccountDid = productAccountFollowsOwner
+        ? session.did
+        : full.productAccountDid;
+      const productAccountHandle = productAccountFollowsOwner
+        ? await mirrorProductAccountHandleFromDid(session.did)
+        : full.productAccountHandle;
+
+      const rowForClaim: StoreListing = {
+        ...full,
+        slug: inheritedSlug,
+        productAccountDid,
+        productAccountHandle,
+      };
 
       const { record } = await buildListingDetailRecordWithBlobs(
         client,
@@ -6317,10 +6996,11 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
       );
       record.updatedAt = new Date().toISOString();
 
-      const { uri: newUri } = await createListingDetailRecord(
+      const { uri: newUri, communityAtUri } = await createListingRecords(
         client,
         session.did,
         record,
+        await ownerCommunityTargetOrNull(context.db, session, record, full.id),
       );
       const { rkey: newRkey } = parseAtUriParts(newUri);
 
@@ -6331,37 +7011,204 @@ const claimProductListingToPds = createServerFn({ method: "POST" })
           slug: inheritedSlug,
           atUri: newUri,
           repoDid: session.did,
+          sourceAccountDid: session.did,
           rkey: newRkey,
+          communityAtUri,
+          communityRemovedAt: null,
           migratedFromAtUri: canonicalOldAtUri,
-          verificationStatus: "verified",
+          priorAtUris: priorAtUrisKeepingCommunityUri(
+            t,
+            sql`array_append(array_remove(${t.priorAtUris}, ${canonicalOldAtUri}), ${canonicalOldAtUri})`,
+          ),
+          productAccountDid,
+          productAccountHandle,
+          /** A transfer moves the record; review status stays as it was. */
+          verificationStatus: isTransfer ? full.verificationStatus : "verified",
           /** Handshake satisfied — clear so the marker cannot gate a future re-publish. */
           claimPendingForDid: null,
+          transferOfferedToDid: null,
+          transferOfferedToHandle: null,
+          transferOfferedAt: null,
           /**
            * Mirrors admin approval (`setClaimStatus`): stable claim timestamp for admin
            * views and sorts. Tap ingest does not overwrite these columns.
            */
-          claimedAt: now,
-          claimedByDid: session.did,
+          ...(isTransfer ? {} : { claimedAt: now, claimedByDid: session.did }),
           updatedAt: now,
         })
         .where(eq(t.id, full.id));
 
-      scheduleStandardSiteBackfillForProductDid(context.db, session.did);
-      scheduleGermDeclarationBackfillForProductDid(context.db, session.did);
-      scheduleFundBackfillForProductDid(context.db, session.did);
+      if (productAccountDid === session.did) {
+        scheduleStandardSiteBackfillForProductDid(context.db, session.did);
+        scheduleGermDeclarationBackfillForProductDid(context.db, session.did);
+        scheduleFundBackfillForProductDid(context.db, session.did);
+      }
+
+      if (isTransfer) {
+        await deletePreviousOwnerListingRecord(
+          previousRepoDid,
+          oldRkey,
+          full.communityAtUri,
+        );
+      } else {
+        await removeStoreCommunityRecords(atstoreDid, full.communityAtUri);
+      }
+
+      if ((full.productAccountDid ?? null) !== (productAccountDid ?? null)) {
+        /** The record already moved; a failed cleanup must not trigger the rollback below. */
+        try {
+          await pruneReplacedProductAccountMentions(context.db, full.id);
+          await refreshListingPageSnapshot(context.db, full.id);
+        } catch (pruneError) {
+          console.warn(
+            `[listing-claim] mention prune failed id=${full.id}`,
+            pruneError,
+          );
+        }
+      }
 
       return { slug: inheritedSlug };
     } catch (error) {
       await context.db
         .update(t)
         .set({
-          migratedFromAtUri: null,
-          claimPendingForDid: null,
+          migratedFromAtUri: full.migratedFromAtUri,
+          claimPendingForDid: full.claimPendingForDid,
           updatedAt: new Date(),
         })
         .where(eq(t.id, full.id));
       throw error;
     }
+  });
+
+/** Mention cleanup after a product-account change; the listing save itself already succeeded. */
+async function pruneReplacedProductAccountMentionsSafely(
+  db: Database,
+  listingId: string,
+) {
+  try {
+    await pruneReplacedProductAccountMentions(db, listingId);
+  } catch (error) {
+    console.warn(`[listing-edit] mention prune failed id=${listingId}`, error);
+  }
+}
+
+/**
+ * After a transfer, remove the listing record from the previous owner's repo using their stored
+ * OAuth session — offering the transfer is their consent to move it. Best effort: if the session
+ * has lapsed the stale copy stays, and Tap ingest ignores it because its URI is in `priorAtUris`.
+ */
+async function deletePreviousOwnerListingRecord(
+  repoDid: string,
+  rkey: string,
+  communityAtUri: string | null,
+) {
+  try {
+    const client = await getStoredAtprotoClientForDid(repoDid);
+    if (!client) return;
+    await deleteListingRecords(client, repoDid, { rkey, communityAtUri });
+  } catch (error) {
+    console.warn(
+      `[listing-transfer] could not delete previous record at://${repoDid}/${COLLECTION.listingDetail}/${rkey}:`,
+      error,
+    );
+  }
+}
+
+const offerProductListingTransferInput = z.object({
+  listingId: z.string().uuid(),
+  handle: z.string().trim().min(1).max(253),
+});
+
+/** Owner offers their listing to another account, which accepts on `/product/claim`. */
+const offerProductListingTransfer = createServerFn({ method: "POST" })
+  .middleware([dbMiddleware])
+  .inputValidator(offerProductListingTransferInput)
+  .handler(async ({ data, context }) => {
+    const session = await getAtprotoSessionForRequest(getRequest());
+    if (!session?.did) {
+      throw new Error("Sign in to transfer your listing.");
+    }
+
+    const full = await getFullDirectoryListing(context, data.listingId);
+    if (full.repoDid?.trim() !== session.did) {
+      throw new Error(
+        "Only the account that hosts the listing record can transfer it.",
+      );
+    }
+    if (full.gameDefineAtUri && full.atUri === full.gameDefineAtUri) {
+      throw new Error(
+        "Game listings mirror an atmosphere.games record; transfer that record instead.",
+      );
+    }
+    if (isCommunityOnlyListing(full)) {
+      throw new Error(
+        "This listing mirrors the app's own community.lexicon.app record, so it can't be transferred here.",
+      );
+    }
+    if (isBrowseableProtocolRow({ categorySlugs: full.categorySlugs ?? [] })) {
+      throw new Error("Protocol directory listings can't be transferred.");
+    }
+    if (full.verificationStatus === "rejected") {
+      throw new Error("Rejected listings can't be transferred.");
+    }
+
+    const handle = normalizeManualProductAccountHandle(data.handle);
+    const did = await resolveBlueskyHandleToDid(handle);
+    if (!did) {
+      throw new Error("Could not resolve that handle to a DID.");
+    }
+    if (did === session.did) {
+      throw new Error("That's the account you're signed in with.");
+    }
+
+    const now = new Date();
+    const t = context.schema.storeListings;
+    await context.db
+      .update(t)
+      .set({
+        transferOfferedToDid: did,
+        transferOfferedToHandle: handle,
+        transferOfferedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(t.id, full.id));
+
+    return { did, handle };
+  });
+
+const cancelProductListingTransferInput = z.object({
+  listingId: z.string().uuid(),
+});
+
+const cancelProductListingTransfer = createServerFn({ method: "POST" })
+  .middleware([dbMiddleware])
+  .inputValidator(cancelProductListingTransferInput)
+  .handler(async ({ data, context }) => {
+    const session = await getAtprotoSessionForRequest(getRequest());
+    if (!session?.did) {
+      throw new Error("Sign in to manage your listing.");
+    }
+
+    const full = await getFullDirectoryListing(context, data.listingId);
+    if (full.repoDid?.trim() !== session.did) {
+      throw new Error(
+        "Only the account that hosts the listing record can cancel a transfer.",
+      );
+    }
+
+    const t = context.schema.storeListings;
+    await context.db
+      .update(t)
+      .set({
+        transferOfferedToDid: null,
+        transferOfferedToHandle: null,
+        transferOfferedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(t.id, full.id));
+
+    return { ok: true as const };
   });
 
 const getProfileOwnedProductListings = createServerFn({ method: "GET" })
@@ -6374,6 +7221,7 @@ const getProfileOwnedProductListings = createServerFn({ method: "GET" })
     }
 
     const t = context.schema.storeListings;
+    const snap = context.schema.storeListingPageSnapshots;
     const rows = await context.db
       .select({
         id: t.id,
@@ -6384,16 +7232,52 @@ const getProfileOwnedProductListings = createServerFn({ method: "GET" })
         heroImageUrl: t.heroImageUrl,
         reviewCount: t.reviewCount,
         averageRating: t.averageRating,
+        team: t.team,
+        /** Team profiles resolved when the listing's page snapshot was built. */
+        teamProfiles: sql<Array<SnapshotTeamMember> | null>`${snap.payload}->'team'`,
       })
       .from(t)
-      .where(listingPublicWhere(t, eq(t.productAccountDid, did)))
+      .leftJoin(snap, eq(snap.storeListingId, t.id))
+      .where(
+        listingPublicWhere(
+          t,
+          or(
+            storeListingBelongsTo(t, did),
+            // Listings that credit this account on their team (GIN-indexed containment).
+            sql`${t.team} @> ${JSON.stringify([{ did }])}::jsonb`,
+          ),
+        ),
+      )
       .orderBy(asc(t.name));
 
-    return rows.map((row) => ({
-      ...row,
-      iconUrl: httpsListingImageUrlOrNull(row.iconUrl),
-      heroImageUrl: httpsListingImageUrlOrNull(row.heroImageUrl),
-    }));
+    return rows.map(({ team: rawTeam, teamProfiles, ...row }) => {
+      const team = normalizeListingTeam(rawTeam);
+      const profilesByDid = new Map(
+        (Array.isArray(teamProfiles) ? teamProfiles : []).map((p) => [
+          p.did,
+          p,
+        ]),
+      );
+      return {
+        ...row,
+        iconUrl: httpsListingImageUrlOrNull(row.iconUrl),
+        heroImageUrl: httpsListingImageUrlOrNull(row.heroImageUrl),
+        /** This account's role on the listing's team, when it is credited there. */
+        teamRole: team.find((member) => member.did === did)?.role ?? null,
+        /** Everyone else on the team, in display order. */
+        teammates: team
+          .filter((member) => member.did !== did)
+          .map((member) => {
+            const profile = profilesByDid.get(member.did);
+            return {
+              did: member.did,
+              handle: profile?.handle ?? null,
+              displayName: profile?.displayName ?? null,
+              avatarUrl: profile?.avatarUrl ?? null,
+            };
+          }),
+      };
+    });
   });
 
 function getProfileOwnedProductListingsQueryOptions(did: string) {
@@ -6422,8 +7306,18 @@ const getMyProductListings = createServerFn({ method: "GET" })
         name: t.name,
         slug: t.slug,
         iconUrl: t.iconUrl,
+        tagline: t.tagline,
+        reviewCount: t.reviewCount,
+        averageRating: t.averageRating,
         verificationStatus: t.verificationStatus,
         updatedAt: t.updatedAt,
+        listingType: t.listingType,
+        atUri: t.atUri,
+        gameDefineAtUri: t.gameDefineAtUri,
+        transferOfferedToDid: t.transferOfferedToDid,
+        transferOfferedToHandle: t.transferOfferedToHandle,
+        communityAtUri: t.communityAtUri,
+        communityRemovedAt: t.communityRemovedAt,
       })
       .from(t)
       .where(eq(t.repoDid, did))
@@ -6432,6 +7326,11 @@ const getMyProductListings = createServerFn({ method: "GET" })
     if (rows.length === 0) {
       return [];
     }
+
+    /** Once they've allowed it, conversion runs by itself at sign-in; there's nothing to press. */
+    const needsCommunityPermission =
+      communityAppRecordsEnabled() &&
+      !(await sessionAllowsCommunityRecords(session.atprotoSession));
 
     const ids = rows.map((r) => r.id);
     const events = await context.db
@@ -6460,8 +7359,43 @@ const getMyProductListings = createServerFn({ method: "GET" })
       name: row.name,
       slug: row.slug,
       iconUrl: httpsListingImageUrlOrNull(row.iconUrl),
+      tagline: row.tagline?.trim() || null,
+      reviewCount: row.reviewCount,
+      averageRating:
+        row.averageRating == null
+          ? null
+          : Math.round(row.averageRating * 10) / 10,
       verificationStatus: row.verificationStatus,
       updatedAt: row.updatedAt.toISOString(),
+      /** Signing in again would move this listing to the community app lexicons. */
+      canUpgradeToCommunity:
+        needsCommunityPermission &&
+        !row.communityAtUri &&
+        !row.communityRemovedAt &&
+        row.verificationStatus !== "rejected" &&
+        Boolean(row.atUri?.includes(`/${COLLECTION.listingDetail}/`)),
+      /** They deleted its community record; we only bring it back if they ask. */
+      canRestoreCommunity:
+        communityAppRecordsEnabled() &&
+        row.communityRemovedAt !== null &&
+        row.verificationStatus !== "rejected",
+      /** Game-only and community-only rows are edited where their record was published. */
+      editableHere:
+        !(row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) &&
+        !isCommunityOnlyListing(row),
+      /** Built from their community.lexicon.app record; deleting only removes it from AT Store. */
+      listedFromCommunityRecord: isCommunityOnlyListing(row),
+      /** Game-only rows mirror an atmosphere.games record and can't be transferred here. */
+      canTransfer:
+        !(row.gameDefineAtUri && row.atUri === row.gameDefineAtUri) &&
+        !isCommunityOnlyListing(row) &&
+        row.verificationStatus !== "rejected",
+      pendingTransfer: row.transferOfferedToDid
+        ? {
+            did: row.transferOfferedToDid,
+            handle: row.transferOfferedToHandle?.trim() || null,
+          }
+        : null,
       rejectionHistory:
         byListing.get(row.id)?.map((h) => ({
           createdAt: h.createdAt.toISOString(),
@@ -6476,6 +7410,44 @@ function getMyProductListingsQueryOptions() {
     queryFn: async () => getMyProductListings(),
   });
 }
+
+/** Bring back community records the owner deleted. They may have to sign in again to allow it. */
+const restoreCommunityRecords = createServerFn({ method: "POST" })
+  .middleware([dbMiddleware])
+  .inputValidator(z.object({ listingId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const session = await getAtprotoSessionForRequest(getRequest());
+    if (!session?.did) {
+      throw new Error("Sign in to publish your listing.");
+    }
+    if (!communityAppRecordsEnabled()) {
+      throw new Error("This isn't available yet.");
+    }
+    const t = context.schema.storeListings;
+    const updated = await context.db
+      .update(t)
+      .set({ communityRemovedAt: null })
+      .where(and(eq(t.id, data.listingId), eq(t.repoDid, session.did)))
+      .returning({ id: t.id });
+    if (updated.length === 0) {
+      throw new Error("Only the account that hosts the listing can do this.");
+    }
+    if (!(await sessionAllowsCommunityRecords(session.atprotoSession))) {
+      return { needsSignIn: true };
+    }
+    const { converted } = await convertOwnedListings(
+      context.db,
+      session.client,
+      session.did,
+      data.listingId,
+    );
+    if (converted === 0) {
+      throw new Error(
+        "Couldn't publish it just now. We'll try again next time you sign in.",
+      );
+    }
+    return { needsSignIn: false };
+  });
 
 export type StoreManagedListingSummary = {
   id: string;
@@ -6758,6 +7730,7 @@ const updateStoreManagedListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
   heroImage: z
     .object({
@@ -6836,6 +7809,10 @@ const updateStoreManagedListing = createServerFn({ method: "POST" })
     }
 
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team =
+      data.team === undefined
+        ? normalizeListingTeam(full.team)
+        : await resolveListingTeamInput(data.team);
     const appTags = isEditableAppCategorySlug(categorySlug)
       ? normalizeAppTags(data.appTags ?? [])
       : [];
@@ -6972,6 +7949,7 @@ const updateStoreManagedListing = createServerFn({ method: "POST" })
       externalUrl,
       categorySlugs: [categorySlug],
       links,
+      team,
       appTags,
     };
     if (productAccountDid) {
@@ -7002,11 +7980,15 @@ const updateStoreManagedListing = createServerFn({ method: "POST" })
         productAccountHandle,
         atUri: uri,
         links,
+        team,
         appTags,
         updatedAt: now,
       })
       .where(eq(t.id, full.id));
 
+    if ((full.productAccountDid ?? null) !== (productAccountDid ?? null)) {
+      await pruneReplacedProductAccountMentionsSafely(context.db, full.id);
+    }
     await refreshListingPageSnapshot(context.db, full.id);
 
     return { slug };
@@ -7024,6 +8006,7 @@ const createStoreManagedListingInput = z.object({
     .max(LISTING_LINK_MAX_COUNT)
     .optional()
     .default([]),
+  team: listingTeamInputSchema,
   appTags: z.array(z.string()).max(64).optional().default([]),
   heroImage: z
     .object({
@@ -7088,6 +8071,7 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
 
     const now = new Date();
     const links = normalizeListingLinks(data.links as Array<ListingLink>);
+    const team = await resolveListingTeamInput(data.team ?? []);
     const appTags = isEditableAppCategorySlug(categorySlug)
       ? normalizeAppTags(data.appTags ?? [])
       : [];
@@ -7104,6 +8088,7 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
       categorySlugs: [categorySlug],
       appTags,
       links,
+      team,
       atUri: null,
       repoDid,
       rkey: null,
@@ -7117,6 +8102,17 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
       productAccountHandleIgnoredAt: null,
       migratedFromAtUri: null,
       claimPendingForDid: null,
+      priorAtUris: [],
+      transferOfferedToDid: null,
+      transferOfferedToHandle: null,
+      transferOfferedAt: null,
+      listingType: "app",
+      gameDefineAtUri: null,
+      gameDefinePriorAtUris: [],
+      gameDetails: null,
+      communityAtUri: null,
+      communityRemovedAt: null,
+      sourceUpdatedAt: null,
       reviewCount: 0,
       averageRating: null,
       favoriteCount: 0,
@@ -7188,13 +8184,18 @@ const createStoreManagedListing = createServerFn({ method: "POST" })
     const { record } = await buildListingDetailRecordWithBlobs(
       client,
       draftRow,
-      blobOverrides,
+      await prepareListingImages(blobOverrides),
     );
     const createdAt = now.toISOString();
     record.createdAt = createdAt;
     record.updatedAt = createdAt;
 
-    const { uri } = await createListingDetailRecord(client, repoDid, record);
+    const { uri } = await createListingRecords(
+      client,
+      repoDid,
+      record,
+      communityAppRecordsEnabled() ? "app.entry" : null,
+    );
     return { uri, slug };
   });
 
@@ -7688,6 +8689,27 @@ async function loadDirectoryCategoryTreeForContext(
   );
 }
 
+/** Resolve each team member's Bluesky profile (one batched call) for the page snapshot. */
+async function loadListingTeamProfiles(
+  raw: ReadonlyArray<ListingTeamMember> | null,
+): Promise<Array<SnapshotTeamMember>> {
+  const team = normalizeListingTeam(raw);
+  if (team.length === 0) return [];
+  const profiles = await fetchBlueskyPublicProfilesBatch(
+    team.map((member) => member.did),
+  );
+  return team.map((member) => {
+    const profile = profiles.get(member.did) ?? null;
+    return {
+      did: member.did,
+      role: member.role ?? null,
+      handle: profile?.handle ?? null,
+      displayName: profile?.displayName ?? null,
+      avatarUrl: profile?.avatarUrl ?? null,
+    };
+  });
+}
+
 /**
  * Rebuild the precomputed product-page JSON for one listing. Safe to call from
  * Tap ingest, Jetstream, OAuth probe jobs, or lazy on first page view.
@@ -7713,7 +8735,11 @@ export async function refreshListingPageSnapshot(
   }
 
   const [row] = await db
-    .select({ categorySlugs: dbSchema.storeListings.categorySlugs })
+    .select({
+      categorySlugs: dbSchema.storeListings.categorySlugs,
+      team: dbSchema.storeListings.team,
+      externalUrl: dbSchema.storeListings.externalUrl,
+    })
     .from(dbSchema.storeListings)
     .where(eq(dbSchema.storeListings.id, listingId))
     .limit(1);
@@ -7726,6 +8752,8 @@ export async function refreshListingPageSnapshot(
     relatedInCategory,
     relatedByLexicon,
     categoryTree,
+    team,
+    webApp,
   ] = await Promise.all([
     loadDirectoryListingReviewsForContext(
       ctx,
@@ -7754,6 +8782,8 @@ export async function refreshListingPageSnapshot(
       RELATED_BY_LEXICON_SNAPSHOT_LIMIT,
     ),
     loadDirectoryCategoryTreeForContext(ctx),
+    loadListingTeamProfiles(row?.team ?? null),
+    loadListingWebApp(db, listingId, row?.externalUrl ?? null),
   ]);
 
   const ecosystemRootId = getAppEcosystemRootCategoryId(
@@ -7778,6 +8808,8 @@ export async function refreshListingPageSnapshot(
     relatedInCategory,
     relatedByLexicon: relatedByLexicon.listings,
     ecosystemChildren: ecosystemNode?.children ?? null,
+    team,
+    webApp,
   } satisfies StoreListingPageSnapshotPayload);
 
   const now = new Date();
@@ -7810,6 +8842,7 @@ export const directoryListingXrpcHelpers = {
   computeIsStoreManaged,
   viewerMayReplyOnListingReview,
   normalizeListingLinks,
+  normalizeListingTeam,
 } as const;
 
 export const directoryListingApi = {
@@ -7823,6 +8856,7 @@ export const directoryListingApi = {
   getDirectoryCategoryPageQueryOptions,
   getAppsByTag,
   getAppsByTagQueryOptions,
+  getGamesDirectoryQueryOptions,
   getAllDirectoryListingAppTags,
   getAllDirectoryListingAppTagsQueryOptions,
   getAppsOAuthLexiconSummaries,
@@ -7837,6 +8871,7 @@ export const directoryListingApi = {
   getLexiconCompatibleAppsPage,
   getLexiconCompatibleAppsPageQueryOptions,
   getBrowsePageQueryOptions,
+  getStoreStats,
   getDirectoryListingDetail,
   getDirectoryListingDetailQueryOptions,
   getDirectoryListingDetailBySlug,
@@ -7915,10 +8950,13 @@ export const directoryListingApi = {
   removeOwnedProductListingHeroImage,
   updateOwnedProductListingScreenshots,
   claimProductListingToPds,
+  offerProductListingTransfer,
+  cancelProductListingTransfer,
   getProfileOwnedProductListings,
   getProfileOwnedProductListingsQueryOptions,
   getMyProductListings,
   getMyProductListingsQueryOptions,
+  restoreCommunityRecords,
   getStoreManagedListings,
   getStoreManagedListingsQueryOptions,
   getAdminListingHeroReview,

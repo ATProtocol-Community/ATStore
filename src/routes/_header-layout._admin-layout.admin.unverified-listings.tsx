@@ -35,6 +35,7 @@ import {
 } from "../design-system/typography";
 import { Text } from "../design-system/typography/text";
 import { adminApi } from "../integrations/tanstack-query/api-admin.functions";
+import { isCommunityOnlyListing } from "../lib/community-listing";
 
 export const Route = createFileRoute(
   "/_header-layout/_admin-layout/admin/unverified-listings",
@@ -114,6 +115,9 @@ type DashboardData = Awaited<ReturnType<typeof adminApi.getAdminDashboard>>;
 type UnverifiedRow = DashboardData["unverified"][number];
 type ResubmittedRow = DashboardData["resubmittedAfterRejection"][number];
 
+const MISSING_HERO_REJECTION_REASON =
+  "Please add a hero image: wide 16:9 (at least 1600×900) with the product name readable and the subject centered. Edit the listing on atstore.fyi to upload one, then it will come back for review.";
+
 function formatRejectionDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -143,6 +147,14 @@ function ListingReviewCard({
   refresh,
   priorRejection,
 }: ListingReviewCardProps) {
+  /** Set when Reject is pressed without a reason, so the field explains what's missing. */
+  const [missingReason, setMissingReason] = useState(false);
+  const reason = rejectDraft[row.id]?.trim() ?? "";
+  /** Mirrors the server check in `setListingVerification`. */
+  const isCommunityOnly = isCommunityOnlyListing(row);
+  const missingHero =
+    !row.heroImageUrl && row.listingType !== "game" && !isCommunityOnly;
+
   return (
     <Card style={styles.card} size="lg">
       {row.heroImageUrl ? (
@@ -150,6 +162,33 @@ function ListingReviewCard({
       ) : null}
       <CardBody>
         <Flex direction="column" style={styles.cardBody}>
+          {missingHero ? (
+            <Alert
+              variant="warning"
+              title="No hero image"
+              style={styles.priorRejectionAlert}
+            >
+              <Flex direction="column" gap="md" align="start">
+                <Text size="sm" variant="secondary">
+                  A hero image is required, so this listing can&apos;t be
+                  verified until the owner adds one.
+                </Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    setMissingReason(false);
+                    setRejectDraft((prev) => ({
+                      ...prev,
+                      [row.id]: MISSING_HERO_REJECTION_REASON,
+                    }));
+                  }}
+                >
+                  Use as rejection reason
+                </Button>
+              </Flex>
+            </Alert>
+          ) : null}
           {priorRejection ? (
             <Alert
               variant="warning"
@@ -173,9 +212,21 @@ function ListingReviewCard({
                 />
               ) : null}
               <Flex direction="column" gap="xl">
-                <Text size="2xl" weight="bold">
-                  {row.name}
-                </Text>
+                <Flex align="center" gap="md" wrap>
+                  <Text size="2xl" weight="bold">
+                    {row.name}
+                  </Text>
+                  {row.listingType === "game" ? (
+                    <Badge size="sm" variant="primary">
+                      Game · atmosphere.games
+                    </Badge>
+                  ) : null}
+                  {isCommunityOnly ? (
+                    <Badge size="sm" variant="primary">
+                      Community app record
+                    </Badge>
+                  ) : null}
+                </Flex>
                 {row.tagline ? (
                   <Text size="base" variant="secondary">
                     {row.tagline}
@@ -249,17 +300,20 @@ function ListingReviewCard({
               placeholder="Explain why — required to reject."
               rows={3}
               value={rejectDraft[row.id] ?? ""}
-              onChange={(value) =>
+              onChange={(value) => {
+                setMissingReason(false);
                 setRejectDraft((prev) => ({
                   ...prev,
                   [row.id]: value,
-                }))
-              }
+                }));
+              }}
+              validationState={missingReason ? "invalid" : undefined}
+              errorMessage="Add a reason to reject this listing."
             />
           </Flex>
           <Flex gap="md">
             <Button
-              isDisabled={busy === row.id}
+              isDisabled={busy === row.id || missingHero}
               onPress={async () => {
                 setBusy(row.id);
                 try {
@@ -279,19 +333,19 @@ function ListingReviewCard({
             </Button>
             <Button
               variant="secondary"
-              isDisabled={
-                busy === row.id ||
-                (rejectDraft[row.id]?.trim() ?? "").length === 0
-              }
+              isDisabled={busy === row.id}
               onPress={async () => {
+                if (reason.length === 0) {
+                  setMissingReason(true);
+                  return;
+                }
                 setBusy(row.id);
                 try {
-                  const notes = rejectDraft[row.id]?.trim();
                   await adminApi.setListingVerification({
                     data: {
                       listingId: row.id,
                       status: "rejected",
-                      notes,
+                      notes: reason,
                     },
                   });
                   await refresh();

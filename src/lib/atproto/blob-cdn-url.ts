@@ -147,7 +147,9 @@ export function getBlobCidString(blob: unknown): string | null {
 }
 
 /**
- * Bluesky `img/feed_fullsize` expects a simple `@suffix` (e.g. `@jpeg`, `@png`).
+ * Bluesky `img/feed_fullsize` expects a simple `@suffix` naming the format it should
+ * serve (it transcodes): `jpeg`, `png`, `webp` and `avif` work. It answers 400 for
+ * `@svg` and `@gif`, but rasterizes those blobs fine as `@png` (transparency kept).
  * Naive `mime.split('/').pop()` breaks for `image/svg+xml` (`svg+xml`), `image/xml`, etc.
  */
 function mimeTypeToBskyCdnExtension(mimeType: string): string {
@@ -164,25 +166,22 @@ function mimeTypeToBskyCdnExtension(mimeType: string): string {
     case "image/webp": {
       return "webp";
     }
-    case "image/gif": {
-      return "gif";
-    }
     case "image/avif": {
       return "avif";
     }
+    case "image/gif":
     case "image/svg+xml":
     case "image/svg": {
-      return "svg";
+      return "png";
     }
     default: {
-      if (base.startsWith("image/")) {
-        const sub = base.slice("image/".length);
-        if (sub.startsWith("svg")) return "svg";
-        // Junk types (e.g. `image/xml`) — use a CDN-supported raster suffix.
-        if (sub === "xml") return "jpeg";
-        const simple = sub.split("+")[0] ?? "";
-        if (/^[a-z0-9]+$/i.test(simple)) return simple;
+      if (
+        base.startsWith("image/") &&
+        base.slice("image/".length).startsWith("svg")
+      ) {
+        return "png";
       }
+      // Anything else (e.g. junk `image/xml`) — a suffix the CDN always serves.
       return "jpeg";
     }
   }

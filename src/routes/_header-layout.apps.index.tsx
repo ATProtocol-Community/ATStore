@@ -1,27 +1,21 @@
 import * as stylex from "@stylexjs/stylex";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import {
-  Link as RouterLink,
-  createFileRoute,
-  createLink,
-} from "@tanstack/react-router";
-import { Heart, SearchX, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { SearchX, SlidersHorizontal, X } from "lucide-react";
+import { useMemo } from "react";
 
 import type {
   BrowseFacet,
   BrowseFacets,
   BrowseFilters,
-  BrowseListingCard,
   BrowseSearch,
   BrowseSort,
 } from "../lib/browse-listings";
 
 import { BrowseFilterPanel } from "../components/BrowseFilterPanel";
-import { Avatar } from "../design-system/avatar";
-import { Badge } from "../design-system/badge";
+import { ListingRow } from "../components/shelf/ListingRow";
+import { BackLink, PageHero } from "../components/shelf/Section";
 import { Button } from "../design-system/button";
-import { Card } from "../design-system/card";
 import {
   Drawer,
   DrawerBody,
@@ -35,28 +29,21 @@ import {
   EmptyStateImage,
   EmptyStateTitle,
 } from "../design-system/empty-state";
-import { Flex } from "../design-system/flex";
-import { Page } from "../design-system/page";
 import { Pagination } from "../design-system/pagination";
 import { SearchField } from "../design-system/search-field";
 import { Select, SelectItem } from "../design-system/select";
-import { StarRating } from "../design-system/star-rating";
+import { animationDuration } from "../design-system/theme/animations.stylex";
 import { uiColor } from "../design-system/theme/color.stylex";
 import { breakpoints } from "../design-system/theme/media-queries.stylex";
 import {
-  gap,
-  horizontalSpace,
-  verticalSpace,
-} from "../design-system/theme/semantic-spacing.stylex";
-import { Body, Heading1, SmallBody } from "../design-system/typography";
-import { Text } from "../design-system/typography/text";
+  fontFamily,
+  fontWeight,
+} from "../design-system/theme/typography.stylex";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
 import {
   formatAppTagLabel,
   getAppTagDescription,
-  getAppTagSlug,
 } from "../lib/app-tag-metadata";
-import { getAppTagEmoji } from "../lib/app-tag-visuals";
 import {
   BROWSE_SORTS,
   BROWSE_SORT_LABELS,
@@ -70,10 +57,9 @@ import {
   validateBrowseSearch,
 } from "../lib/browse-listings";
 import { getDirectoryCategoryOption } from "../lib/directory-categories";
-import { getInitials } from "../lib/get-initials";
+import { GAMES_APP_TAG_SLUG } from "../lib/game-listing";
 import { buildAppTagOgImageUrl, buildRouteOgMeta } from "../lib/og-meta";
-
-const BadgeLink = createLink(Badge);
+import { useDebouncedQueryDraft } from "../lib/useDebouncedQueryDraft";
 
 const QUERY_DEBOUNCE_MS = 250;
 
@@ -114,8 +100,23 @@ function getSingleCategoryPreset(search: BrowseSearch) {
   return getDirectoryCategoryOption(id);
 }
 
+/** `/apps?tag=games` on its own is the games section, which lives at `/games`. */
+function isGamesTagOnly(search: BrowseSearch) {
+  const filters = getBrowseFilters(search);
+  return (
+    !filters.query &&
+    countActiveBrowseFilters(filters) === 1 &&
+    filters.tags[0] === GAMES_APP_TAG_SLUG
+  );
+}
+
 export const Route = createFileRoute("/_header-layout/apps/")({
   validateSearch: validateBrowseSearch,
+  beforeLoad: ({ search }) => {
+    if (isGamesTagOnly(search)) {
+      throw redirect({ to: "/games", statusCode: 301 });
+    }
+  },
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const { facets } = await context.queryClient.ensureQueryData(
@@ -165,114 +166,134 @@ export const Route = createFileRoute("/_header-layout/apps/")({
 });
 
 const styles = stylex.create({
-  page: {
-    paddingBottom: verticalSpace["10xl"],
-    paddingTop: verticalSpace["6xl"],
+  root: {
+    color: uiColor.text2,
+    fontFamily: fontFamily.sans,
+    paddingBottom: { default: 48, [breakpoints.md]: 72 },
   },
   layout: {
     alignItems: "start",
-    columnGap: gap["7xl"],
+    columnGap: { default: 36, [breakpoints.xl]: 56 },
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [breakpoints.lg]: "16rem minmax(0, 1fr)",
+      [breakpoints.lg]: "220px minmax(0, 1fr)",
+      [breakpoints.xl]: "248px minmax(0, 1fr)",
     },
-    rowGap: gap["4xl"],
   },
   sidebar: {
-    display: {
-      default: "none",
-      [breakpoints.lg]: "block",
-    },
+    display: { default: "none", [breakpoints.lg]: "block" },
     position: "sticky",
-    maxHeight: "calc(100vh - 6rem)",
+    scrollbarWidth: "thin",
+    maxHeight: "calc(100vh - 110px)",
     overflowY: "auto",
-    top: verticalSpace["6xl"],
-  },
-  mobileFilters: {
-    display: {
-      default: "block",
-      [breakpoints.lg]: "none",
-    },
+    paddingRight: 8,
+    top: 88,
   },
   toolbar: {
-    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 10,
+    display: "flex",
+    flexWrap: { default: "wrap", [breakpoints.md]: "nowrap" },
+    rowGap: 10,
   },
   searchField: {
-    flexBasis: "16rem",
+    flexBasis: { default: "100%", [breakpoints.md]: "auto" },
     flexGrow: 1,
+    minWidth: 0,
+  },
+  mobileFilters: {
+    display: { default: "block", [breakpoints.lg]: "none" },
   },
   sortSelect: {
-    minWidth: "12rem",
+    minWidth: "11rem",
   },
   chips: {
+    alignItems: "center",
+    columnGap: 8,
+    display: "flex",
     flexWrap: "wrap",
+    rowGap: 8,
+    marginTop: 16,
+  },
+  chip: {
+    borderRadius: 999,
+    borderWidth: 0,
+    alignItems: "center",
+    backgroundColor: uiColor.text2,
+    color: uiColor.bg,
+    columnGap: 6,
+    cursor: "pointer",
+    display: "inline-flex",
+    fontFamily: "inherit",
+    fontSize: 13,
+    fontWeight: fontWeight.medium,
+    opacity: { default: 1, ":hover": 0.88 },
+    outlineColor: uiColor.text2,
+    outlineOffset: 2,
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+    rowGap: 6,
+    transitionDuration: animationDuration.fast,
+    transitionProperty: "opacity",
+    whiteSpace: "nowrap",
+    height: 30,
+    paddingLeft: 12,
+    paddingRight: 10,
+  },
+  clearAll: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: {
+      default: uiColor.text1,
+      ":hover": uiColor.text2,
+    },
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: 13,
+    outlineColor: uiColor.text2,
+    outlineOffset: 2,
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+    textDecorationColor: {
+      default: uiColor.border2,
+      ":hover": "currentColor",
+    },
+    textDecorationLine: "underline",
+    textUnderlineOffset: 3,
+    marginLeft: 4,
   },
   resultCount: {
     color: uiColor.text1,
+    fontSize: 13,
+    fontVariantNumeric: "tabular-nums",
+    marginBottom: 6,
+    marginTop: 20,
   },
-  row: {
-    contentVisibility: "auto",
-  },
-  rowBody: {
-    alignItems: "flex-start",
-    columnGap: gap["3xl"],
-    display: "grid",
-    gridTemplateColumns: {
-      default: "auto minmax(0, 1fr)",
-      [breakpoints.md]: "auto minmax(0, 1fr) auto",
-    },
-    rowGap: gap["md"],
-    paddingBottom: verticalSpace["3xl"],
-    paddingLeft: horizontalSpace["3xl"],
-    paddingRight: horizontalSpace["3xl"],
-    paddingTop: verticalSpace["3xl"],
-  },
-  rowLink: {
-    textDecoration: {
-      default: "none",
-      ":hover": "underline",
-    },
-    color: "inherit",
-  },
-  rowMeta: {
-    flexWrap: "wrap",
-    rowGap: gap["sm"],
-  },
-  badgeLink: {
-    textDecoration: "none",
-  },
-  rowStats: {
-    alignItems: {
-      default: "center",
-      [breakpoints.md]: "flex-end",
-    },
-    columnGap: gap["2xl"],
-    display: "flex",
-    flexDirection: {
-      default: "row",
-      [breakpoints.md]: "column",
-    },
-    flexWrap: "wrap",
-    gridColumnEnd: {
-      default: "span 2",
-      [breakpoints.md]: "auto",
-    },
-    gridColumnStart: {
-      default: "1",
-      [breakpoints.md]: "auto",
-    },
-    rowGap: gap["sm"],
-    whiteSpace: "nowrap",
-  },
-  statLine: {
-    gap: gap["xs"],
-    alignItems: "center",
-    color: uiColor.text1,
-    display: "inline-flex",
+  results: {
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
   },
   emptyState: {
-    padding: verticalSpace["10xl"],
+    marginTop: 16,
+  },
+  pagination: {
+    borderTopColor: uiColor.border1,
+    borderTopStyle: "solid",
+    borderTopWidth: 1,
+    marginTop: 32,
+    paddingTop: 24,
+  },
+  drawerFooter: {
+    columnGap: 8,
+    display: "flex",
+    rowGap: 8,
+  },
+  drawerButton: {
+    flexBasis: 0,
+    flexGrow: 1,
   },
 });
 
@@ -307,171 +328,234 @@ function BrowseAppsPage() {
       onToggle={toggleFilter}
     />
   );
+  const showLabel = `Show ${total} ${total === 1 ? "app" : "apps"}`;
 
   return (
-    <Page.Root variant="large" style={styles.page}>
-      <Flex direction="column" gap="7xl">
-        <BrowseHeader />
+    <div {...stylex.props(styles.root)}>
+      <BrowseHero search={search} facets={facets} total={total} />
 
-        <div {...stylex.props(styles.layout)}>
-          <aside aria-label="Filters" {...stylex.props(styles.sidebar)}>
-            {filterPanel}
-          </aside>
+      <div {...stylex.props(styles.layout)}>
+        <aside aria-label="Filters" {...stylex.props(styles.sidebar)}>
+          {filterPanel}
+        </aside>
 
-          <Flex direction="column" gap="2xl">
-            <Flex align="center" gap="xl" style={styles.toolbar}>
-              <div {...stylex.props(styles.searchField)}>
-                <BrowseQueryField query={search.q ?? ""} />
-              </div>
-              <div {...stylex.props(styles.mobileFilters)}>
-                <Drawer
-                  direction="left"
-                  trigger={
-                    <Button variant="secondary" size="lg">
-                      <SlidersHorizontal />
-                      {activeFilterCount > 0
-                        ? `Filters (${activeFilterCount})`
-                        : "Filters"}
+        <div>
+          <div {...stylex.props(styles.toolbar)}>
+            <div {...stylex.props(styles.searchField)}>
+              <BrowseQueryField query={search.q ?? ""} />
+            </div>
+            <div {...stylex.props(styles.mobileFilters)}>
+              <Drawer
+                direction="left"
+                trigger={
+                  <Button variant="secondary" size="lg">
+                    <SlidersHorizontal size={16} />
+                    {activeFilterCount > 0
+                      ? `Filters (${activeFilterCount})`
+                      : "Filters"}
+                  </Button>
+                }
+              >
+                <DrawerHeader>Filters</DrawerHeader>
+                <DrawerBody>{filterPanel}</DrawerBody>
+                <DrawerFooter>
+                  <div {...stylex.props(styles.drawerFooter)}>
+                    <Button
+                      variant="secondary"
+                      isDisabled={activeFilterCount === 0}
+                      onPress={clearFilters}
+                      style={styles.drawerButton}
+                    >
+                      Clear all
                     </Button>
+                    <Button slot="close" style={styles.drawerButton}>
+                      {showLabel}
+                    </Button>
+                  </div>
+                </DrawerFooter>
+              </Drawer>
+            </div>
+            <Select
+              aria-label="Sort apps"
+              items={sortOptions}
+              size="lg"
+              style={styles.sortSelect}
+              value={sort}
+              variant="secondary"
+              onChange={(key) => {
+                const next = BROWSE_SORTS.find((id) => id === key);
+                if (!next) return;
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    sort: next === "popular" ? undefined : next,
+                    page: undefined,
+                  }),
+                  resetScroll: false,
+                });
+              }}
+            >
+              {(item) => <SelectItem>{item.label}</SelectItem>}
+            </Select>
+          </div>
+
+          <ActiveFilterChips
+            filters={filters}
+            facets={facets}
+            onRemove={toggleFilter}
+            onClear={clearFilters}
+          />
+
+          <p {...stylex.props(styles.resultCount)}>
+            {total === totalListings
+              ? `${totalListings} apps`
+              : `${total} of ${totalListings} apps`}
+          </p>
+
+          {results.length > 0 ? (
+            <ul role="list" {...stylex.props(styles.results)}>
+              {results.map((listing) => (
+                <li key={listing.id}>
+                  <ListingRow listing={listing} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState size="lg" style={styles.emptyState}>
+              <EmptyStateImage>
+                <SearchX size={20} />
+              </EmptyStateImage>
+              <EmptyStateTitle>No apps match these filters</EmptyStateTitle>
+              <EmptyStateDescription>
+                Try removing a filter or searching for something broader.
+              </EmptyStateDescription>
+              <EmptyStateActions>
+                <Button
+                  variant="secondary"
+                  onPress={() =>
+                    void navigate({ search: {}, resetScroll: false })
                   }
                 >
-                  <DrawerHeader>Filters</DrawerHeader>
-                  <DrawerBody>{filterPanel}</DrawerBody>
-                  <DrawerFooter>
-                    <Flex gap="md" justify="between">
-                      <Button
-                        variant="tertiary"
-                        isDisabled={activeFilterCount === 0}
-                        onPress={clearFilters}
-                      >
-                        Clear all
-                      </Button>
-                      <Button slot="close">
-                        {`Show ${total} ${total === 1 ? "app" : "apps"}`}
-                      </Button>
-                    </Flex>
-                  </DrawerFooter>
-                </Drawer>
-              </div>
-              <Select
-                aria-label="Sort apps"
-                items={sortOptions}
-                size="lg"
-                style={styles.sortSelect}
-                value={sort}
-                variant="secondary"
-                onChange={(key) => {
-                  const next = BROWSE_SORTS.find((id) => id === key);
-                  if (!next) return;
-                  void navigate({
-                    search: (prev) => ({
-                      ...prev,
-                      sort: next === "popular" ? undefined : next,
-                      page: undefined,
-                    }),
-                    resetScroll: false,
-                  });
-                }}
-              >
-                {(item) => <SelectItem>{item.label}</SelectItem>}
-              </Select>
-            </Flex>
+                  Clear search and filters
+                </Button>
+              </EmptyStateActions>
+            </EmptyState>
+          )}
 
-            <ActiveFilterChips
-              filters={filters}
-              facets={facets}
-              onRemove={toggleFilter}
-              onClear={clearFilters}
+          {totalPages > 1 ? (
+            <Pagination
+              totalPages={totalPages}
+              selectedPage={page}
+              style={styles.pagination}
+              onSelectedPageChange={(next) => {
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    page: next > 1 ? next : undefined,
+                  }),
+                });
+              }}
             />
-
-            <SmallBody style={styles.resultCount}>
-              {total === totalListings
-                ? `${totalListings} apps`
-                : `${total} of ${totalListings} apps`}
-            </SmallBody>
-
-            {results.length > 0 ? (
-              <Flex direction="column" gap="xl">
-                {results.map((listing) => (
-                  <BrowseListingRow key={listing.id} listing={listing} />
-                ))}
-              </Flex>
-            ) : (
-              <EmptyState size="lg" style={styles.emptyState}>
-                <EmptyStateImage>
-                  <SearchX size={64} strokeWidth={2} />
-                </EmptyStateImage>
-                <EmptyStateTitle>No apps match these filters</EmptyStateTitle>
-                <EmptyStateDescription>
-                  Try removing a filter or searching for something broader.
-                </EmptyStateDescription>
-                <EmptyStateActions>
-                  <Button
-                    variant="secondary"
-                    onPress={() =>
-                      void navigate({ search: {}, resetScroll: false })
-                    }
-                  >
-                    Clear search and filters
-                  </Button>
-                </EmptyStateActions>
-              </EmptyState>
-            )}
-
-            {totalPages > 1 ? (
-              <Pagination
-                totalPages={totalPages}
-                selectedPage={page}
-                onSelectedPageChange={(next) => {
-                  void navigate({
-                    search: (prev) => ({
-                      ...prev,
-                      page: next > 1 ? next : undefined,
-                    }),
-                  });
-                }}
-              />
-            ) : null}
-          </Flex>
+          ) : null}
         </div>
-      </Flex>
-    </Page.Root>
+      </div>
+    </div>
   );
 }
 
-function BrowseHeader() {
+function formatApps(count: number) {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "app" : "apps"}`;
+}
+
+/**
+ * The heading follows what you're looking at: search results, a single tag,
+ * a single category, or everything.
+ */
+function BrowseHero({
+  search,
+  facets,
+  total,
+}: {
+  search: BrowseSearch;
+  facets: BrowseFacets;
+  total: number;
+}) {
+  const query = search.q?.trim();
+  if (query) {
+    return (
+      <PageHero
+        eyebrow="Search"
+        title={`Results for “${query}”`}
+        description={`${formatApps(total)} ${total === 1 ? "matches" : "match"} your search.`}
+      />
+    );
+  }
+
+  const tagPreset = getSingleTagPreset(search, facets);
+  if (tagPreset) {
+    return (
+      <PageHero
+        back={<BackLink to="/apps/tags">All tags</BackLink>}
+        eyebrow={`Tag · ${formatApps(total)}`}
+        title={formatAppTagLabel(tagPreset.tag)}
+        description={getAppTagDescription(tagPreset.tag)}
+      />
+    );
+  }
+
+  const category = getSingleCategoryPreset(search);
+  if (category) {
+    // Only app ecosystems with tool categories have an ecosystem page.
+    const ecosystem =
+      category.pathIds[0] === "apps" &&
+      facets.categories.some(
+        (option) =>
+          option.id === `apps/${category.pathIds[1]}` &&
+          (option.children?.length ?? 0) > 0,
+      )
+        ? category.pathIds[1]
+        : undefined;
+    const ecosystemLabel = ecosystem
+      ? getDirectoryCategoryOption(`apps/${ecosystem}`)?.label
+      : undefined;
+    return (
+      <PageHero
+        back={
+          ecosystem && ecosystemLabel ? (
+            <BackLink to="/ecosystems/$app" params={{ app: ecosystem }}>
+              {`${ecosystemLabel} ecosystem`}
+            </BackLink>
+          ) : undefined
+        }
+        eyebrow={`Category · ${formatApps(total)}`}
+        title={getBrowseCategoryLabel(category.id)}
+        description={category.description}
+      />
+    );
+  }
+
   return (
-    <Flex direction="column" gap="2xl">
-      <Heading1>Browse apps</Heading1>
-      <Body variant="secondary">
-        Every app, client and feed on the Atmosphere in one list. Narrow it down
-        with the filters.
-      </Body>
-    </Flex>
+    <PageHero
+      title="Browse apps"
+      description="Every app, client and feed on the Atmosphere in one list. Narrow it down with the filters."
+    />
   );
 }
 
 /** Text search kept in the URL (`?q=`), debounced so typing doesn't spam history. */
 function BrowseQueryField({ query }: { query: string }) {
   const navigate = Route.useNavigate();
-  const [draft, setDraft] = useState(query);
-
-  useEffect(() => {
-    setDraft(query);
-  }, [query]);
-
-  useEffect(() => {
-    const next = draft.trim();
-    if (next === query) return;
-    const timeout = setTimeout(() => {
+  const [draft, setDraft] = useDebouncedQueryDraft(
+    query,
+    (next) => {
       void navigate({
         search: (prev) => ({ ...prev, q: next || undefined, page: undefined }),
         replace: true,
         resetScroll: false,
       });
-    }, QUERY_DEBOUNCE_MS);
-    return () => clearTimeout(timeout);
-  }, [draft, query, navigate]);
+    },
+    QUERY_DEBOUNCE_MS,
+  );
 
   return (
     <SearchField
@@ -514,136 +598,29 @@ function ActiveFilterChips({
   }
 
   return (
-    <Flex align="center" gap="md" style={styles.chips}>
+    <div {...stylex.props(styles.chips)}>
       {chips.map(({ facet, value }) => {
         const label = getBrowseFilterValueLabel(facet, value, facets);
         return (
-          <Button
+          <button
             key={`${facet}:${value}`}
-            size="sm"
-            variant="secondary"
+            type="button"
             aria-label={`Remove filter: ${label}`}
-            onPress={() => onRemove(facet, value)}
+            onClick={() => onRemove(facet, value)}
+            {...stylex.props(styles.chip)}
           >
             {label}
-            <X />
-          </Button>
+            <X size={12} strokeWidth={2.4} aria-hidden />
+          </button>
         );
       })}
-      <Button size="sm" variant="tertiary" onPress={onClear}>
+      <button
+        type="button"
+        onClick={onClear}
+        {...stylex.props(styles.clearAll)}
+      >
         Clear all
-      </Button>
-    </Flex>
-  );
-}
-
-const relativeTimeFormat = new Intl.RelativeTimeFormat("en", {
-  numeric: "auto",
-});
-
-function formatUpdatedAgo(iso: string) {
-  const days = Math.round((Date.parse(iso) - Date.now()) / 86_400_000);
-  if (days > -30) return relativeTimeFormat.format(days, "day");
-  if (days > -365) {
-    return relativeTimeFormat.format(Math.round(days / 30), "month");
-  }
-  return relativeTimeFormat.format(Math.round(days / 365), "year");
-}
-
-function addFilter(search: BrowseSearch, facet: BrowseFacet, value: string) {
-  const filters = getBrowseFilters(search);
-  const selected =
-    facet === "categories"
-      ? filters.categories
-      : facet === "tags"
-        ? filters.tags
-        : [];
-  return selected.includes(value)
-    ? search
-    : toggleBrowseFilter(search, facet, value);
-}
-
-function BrowseListingRow({ listing }: { listing: BrowseListingCard }) {
-  const productParams = { productId: listing.slug };
-  const handle = listing.productAccountHandle?.replace(/^@/, "");
-  // Top-level apps are their own `apps/<name>` category, so only badge ecosystem tools and protocol.
-  const category = listing.categorySlugs.find(
-    (slug) => !(slug.startsWith("apps/") && slug.split("/").length === 2),
-  );
-
-  return (
-    <Card style={styles.row}>
-      <div {...stylex.props(styles.rowBody)}>
-        <RouterLink to="/products/$productId" params={productParams}>
-          <Avatar
-            alt={listing.name}
-            fallback={getInitials(listing.name)}
-            size="xl"
-            src={listing.iconUrl || undefined}
-          />
-        </RouterLink>
-
-        <Flex direction="column" gap="md">
-          <Flex align="center" gap="md" style={styles.rowMeta}>
-            <RouterLink
-              to="/products/$productId"
-              params={productParams}
-              {...stylex.props(styles.rowLink)}
-            >
-              <Text size="lg" weight="semibold">
-                {listing.name}
-              </Text>
-            </RouterLink>
-            {handle ? (
-              <SmallBody variant="secondary">@{handle}</SmallBody>
-            ) : null}
-          </Flex>
-          <Body variant="secondary">{listing.tagline}</Body>
-          <Flex align="center" gap="sm" style={styles.rowMeta}>
-            {category ? (
-              <BadgeLink
-                to="/apps"
-                search={(prev: BrowseSearch) =>
-                  addFilter(prev, "categories", category)
-                }
-                size="sm"
-                style={styles.badgeLink}
-              >
-                {getBrowseCategoryLabel(category)}
-              </BadgeLink>
-            ) : null}
-            {listing.appTags.map((tag) => (
-              <BadgeLink
-                key={tag}
-                to="/apps"
-                search={(prev: BrowseSearch) =>
-                  addFilter(prev, "tags", getAppTagSlug(tag))
-                }
-                size="sm"
-                variant="primary"
-                style={styles.badgeLink}
-              >
-                {getAppTagEmoji(tag)} {formatAppTagLabel(tag)}
-              </BadgeLink>
-            ))}
-          </Flex>
-        </Flex>
-
-        <div {...stylex.props(styles.rowStats)}>
-          <StarRating
-            rating={listing.rating}
-            reviewCount={listing.reviewCount}
-            showReviewCount
-          />
-          <SmallBody style={styles.statLine}>
-            <Heart size={12} aria-hidden />
-            {`${listing.favoriteCount} ${listing.favoriteCount === 1 ? "favorite" : "favorites"}`}
-          </SmallBody>
-          <SmallBody variant="secondary">
-            Updated {formatUpdatedAgo(listing.updatedAt)}
-          </SmallBody>
-        </div>
-      </div>
-    </Card>
+      </button>
+    </div>
   );
 }

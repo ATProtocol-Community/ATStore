@@ -1,6 +1,7 @@
 import type { FundingDetail } from "#/lib/atproto/load-funding-summaries";
 import type { DirectoryCategoryTreeNode } from "#/lib/directory-categories";
 import type { SummaryScopeHumanRow } from "#/lib/oauth-listing-auth-probe";
+import type { InstallableWebApp } from "#/lib/web-app-manifest";
 
 /** Bump when the JSON shape changes; readers should tolerate unknown fields. */
 export const LISTING_PAGE_SNAPSHOT_VERSION = 1;
@@ -98,6 +99,15 @@ export type SnapshotProductUpdate = {
   coverImageUrl: string | null;
 };
 
+/** A `team` entry with its Bluesky profile resolved at snapshot time. */
+export type SnapshotTeamMember = {
+  did: string;
+  role: string | null;
+  handle: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+};
+
 export type StoreListingPageSnapshotPayload = {
   version: typeof LISTING_PAGE_SNAPSHOT_VERSION;
   isStoreManaged: boolean;
@@ -114,4 +124,8 @@ export type StoreListingPageSnapshotPayload = {
   relatedInCategory: Array<SnapshotListingCard>;
   relatedByLexicon: Array<SnapshotListingCard>;
   ecosystemChildren: Array<DirectoryCategoryTreeNode> | null;
+  /** Absent on snapshots built before the team section shipped. */
+  team?: Array<SnapshotTeamMember>;
+  /** Installable from the product page. Absent on snapshots built before this shipped. */
+  webApp?: InstallableWebApp | null;
 };

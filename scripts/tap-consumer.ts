@@ -7,16 +7,20 @@
  * `site.standard.publication` into `product_site_publications`,
  * `site.standard.document` into `product_site_documents`,
  * `com.germnetwork.declaration` into `product_germ_declarations`,
- * and the five `fund.at.*` collections into the matching `fund_*` tables (read-only mirror
- * of at.fund records — see `lib/atproto/tap-fund-*-sync.ts`).
+ * the five `fund.at.*` collections into the matching `fund_*` tables (read-only mirror
+ * of at.fund records — see `lib/atproto/tap-fund-*-sync.ts`),
+ * `fyi.atstore.listing.sidecar` and `community.lexicon.app.entry` / `.profile` onto existing
+ * `store_listings` rows (see `tap-community-sync.ts`),
+ * `games.atmosphere.define` into `store_listings` (`listing_type = 'game'`) and
+ * `games.atmosphere.fave` into `store_listing_favorites` (atmosphere.games — see `tap-game-sync.ts`).
  * Logs identity events; other record collections are skipped except `fyi.atstore.profile` (quiet).
  * Which repos and records appear is configured on the Tap *server* (indigo `cmd/tap`): set
  * `TAP_COLLECTION_FILTERS` to include `fyi.atstore.listing.detail`, `fyi.atstore.listing.review`,
  * `fyi.atstore.listing.reviewReply`, `fyi.atstore.listing.favorite`,
  * `site.standard.publication`, `site.standard.document`, `com.germnetwork.declaration`,
  * `fund.at.actor.declaration`, `fund.at.funding.contribute`, `fund.at.funding.channel`,
- * `fund.at.funding.plan`, `fund.at.graph.dependency`
- * (or `fyi.atstore.*` plus standard.site, `com.germnetwork.*`, and `fund.at.*` collections).
+ * `fund.at.funding.plan`, `fund.at.graph.dependency`, `games.atmosphere.define`, `games.atmosphere.fave`
+ * (or `fyi.atstore.*` plus standard.site, `com.germnetwork.*`, `fund.at.*`, and `games.atmosphere.*`).
  * If the server only filters `listing.detail`,
  * review / reply / favorite creates never reach
  * this WebSocket — you will see no `[record]` lines for those records. This client has no per-DID allowlist.
@@ -29,11 +33,18 @@
  *   TAP_VERBOSE=1                # log ignored fyi.atstore.* collections, extra record fields
  */
 import "dotenv/config";
-
 import type { IdentityEvent, RecordEvent } from "@atproto/tap";
 import type { z } from "zod";
 
 import { SimpleIndexer, Tap } from "@atproto/tap";
+import { tryParseGameDefineRecord } from "#/lib/atproto/game-define-record";
+import {
+  removeCommunityRecordFromTap,
+  tryParseCommunityAppRecord,
+  tryParseListingSidecarRecord,
+  upsertCommunityAppFromTap,
+  upsertListingSidecarFromTap,
+} from "#/lib/atproto/tap-community-sync";
 import {
   deleteListingFavoriteFromTap,
   tryParseListingFavoriteRecord,
@@ -64,6 +75,13 @@ import {
   tryParseFundGraphDependencyRecord,
   upsertFundGraphDependencyFromTap,
 } from "#/lib/atproto/tap-fund-graph-dependency-sync";
+import {
+  deleteGameFaveFromTap,
+  removeGameListingFromTap,
+  tryParseGameFaveRecord,
+  upsertGameFaveFromTap,
+  upsertGameListingFromTap,
+} from "#/lib/atproto/tap-game-sync";
 import {
   deleteGermDeclarationFromTap,
   tryParseGermDeclarationRecord,
@@ -98,6 +116,7 @@ import {
   tryParseStandardPublicationRecord,
   upsertStandardPublicationFromTap,
 } from "#/lib/atproto/tap-standard-publication-sync";
+import { spawn } from "node:child_process";
 
 import type { Database } from "../src/db/index.server";
 
@@ -166,7 +185,12 @@ type FundCollectionHandler<T> = {
     record: T;
     recordSource?: Record<string, unknown>;
   }) => Promise<void>;
-  del: (input: { db: Database; did: string; rkey: string }) => Promise<void>;
+  del: (input: {
+    db: Database;
+    did: string;
+    rkey: string;
+    rev: string;
+  }) => Promise<void>;
 };
 
 /** Build a registry entry; the cast widens `T` to `unknown` so dispatch can hold them in one array. */
@@ -183,7 +207,7 @@ async function dispatchFundRecord(
   firstEventSeen: Set<string>,
 ): Promise<void> {
   if (evt.action === "delete") {
-    await h.del({ db, did: evt.did, rkey: evt.rkey });
+    await h.del({ db, did: evt.did, rkey: evt.rkey, rev: evt.rev });
     return;
   }
   if (!firstEventSeen.has(h.collection)) {
@@ -254,6 +278,9 @@ async function main() {
   const tap = new Tap(url, adminPassword ? { adminPassword } : {});
   const ingestCollections = new Set<string>([
     COLLECTION.listingDetail,
+    COLLECTION.listingSidecar,
+    COLLECTION.communityAppEntry,
+    COLLECTION.communityAppProfile,
     COLLECTION.listingReview,
     COLLECTION.listingReviewReply,
     COLLECTION.listingFavorite,
@@ -265,6 +292,8 @@ async function main() {
     COLLECTION.fundFundingChannel,
     COLLECTION.fundFundingPlan,
     COLLECTION.fundGraphDependency,
+    COLLECTION.gameDefine,
+    COLLECTION.gameFave,
   ]);
   let firstListingDetailEvent = true;
   let firstListingReviewEvent = true;
@@ -312,8 +341,37 @@ async function main() {
       del: deleteFundGraphDependencyFromTap,
     }),
   ];
+  /** Community-format records of listings — same shape as the fund handlers, so same dispatch. */
+  const communityHandlers: ReadonlyArray<FundCollectionHandler<unknown>> = [
+    fundHandler({
+      collection: COLLECTION.listingSidecar,
+      label: "listing.sidecar",
+      parse: tryParseListingSidecarRecord,
+      upsert: upsertListingSidecarFromTap,
+      del: ({ db, did, rkey, rev }) =>
+        removeCommunityRecordFromTap({
+          db,
+          did,
+          collection: COLLECTION.listingSidecar,
+          rkey,
+          rev,
+        }),
+    }),
+    ...[COLLECTION.communityAppEntry, COLLECTION.communityAppProfile].map(
+      (collection) =>
+        fundHandler({
+          collection,
+          label: collection,
+          parse: tryParseCommunityAppRecord,
+          upsert: ({ db, did, rkey, record }) =>
+            upsertCommunityAppFromTap({ db, did, collection, rkey, record }),
+          del: ({ db, did, rkey, rev }) =>
+            removeCommunityRecordFromTap({ db, did, collection, rkey, rev }),
+        }),
+    ),
+  ];
   const fundHandlerByCollection = new Map(
-    fundHandlers.map((h) => [h.collection, h]),
+    [...fundHandlers, ...communityHandlers].map((h) => [h.collection, h]),
   );
   const fundFirstEventSeen = new Set<string>();
 
@@ -788,6 +846,69 @@ async function main() {
       return;
     }
 
+    if (evt.collection === COLLECTION.gameDefine) {
+      if (evt.action === "delete") {
+        await removeGameListingFromTap({ db, did: evt.did, rkey: evt.rkey });
+        return;
+      }
+      const body =
+        evt.record === undefined ? undefined : cloneRecordForIngest(evt.record);
+      const parseResult = tryParseGameDefineRecord(body);
+      if (!parseResult.ok) {
+        console.warn(
+          `[tap] skip game.define rkey=${evt.rkey} did=${evt.did} stage=${parseResult.stage}: ${parseResult.reason}`,
+        );
+        return;
+      }
+      try {
+        await upsertGameListingFromTap({
+          db,
+          did: evt.did,
+          rkey: evt.rkey,
+          record: parseResult.record,
+          trustedPublisher: trusted.has(evt.did),
+        });
+      } catch (error) {
+        console.error(
+          `[tap] game.define upsert failed rkey=${evt.rkey} did=${evt.did}`,
+          error,
+        );
+        throw error;
+      }
+      return;
+    }
+
+    if (evt.collection === COLLECTION.gameFave) {
+      if (evt.action === "delete") {
+        await deleteGameFaveFromTap({ db, did: evt.did, rkey: evt.rkey });
+        return;
+      }
+      const body =
+        evt.record === undefined ? undefined : cloneRecordForIngest(evt.record);
+      const parseResult = tryParseGameFaveRecord(body);
+      if (!parseResult.ok) {
+        console.warn(
+          `[tap] skip game.fave rkey=${evt.rkey} did=${evt.did}: ${parseResult.reason}`,
+        );
+        return;
+      }
+      try {
+        await upsertGameFaveFromTap({
+          db,
+          did: evt.did,
+          rkey: evt.rkey,
+          record: parseResult.record,
+        });
+      } catch (error) {
+        console.error(
+          `[tap] game.fave upsert failed rkey=${evt.rkey} did=${evt.did}`,
+          error,
+        );
+        throw error;
+      }
+      return;
+    }
+
     if (evt.collection === COLLECTION.listingDetail) {
       if (evt.action !== "delete" && !evt.live) {
         console.log(
@@ -911,6 +1032,8 @@ async function main() {
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
 
+  scheduleDailyCommunityJobs();
+
   console.log(
     `[tap] config: url=${url} ingestCollections=${[...ingestCollections].join(", ")} trustedPublishers=${trusted.size} verbose=${isVerbose()}`,
   );
@@ -921,6 +1044,70 @@ async function main() {
     `[tap] WebSocket channel starting (blocking) — you should see [record] lines as repos update…`,
   );
   await channel.start();
+}
+
+/** UTC hour the daily community jobs run at. */
+const COMMUNITY_JOBS_HOUR_UTC = 9;
+
+/** Run a package script as a child process, so a crash in it can't take the consumer down. */
+function runPackageScript(args: Array<string>): Promise<number | null> {
+  return new Promise((resolve) => {
+    const child = spawn("pnpm", ["-s", ...args], {
+      env: process.env,
+      stdio: "inherit",
+    });
+    child.on("error", (error) => {
+      console.error(`[tap] could not start pnpm ${args.join(" ")}`, error);
+      resolve(null);
+    });
+    child.on("exit", (code) => resolve(code));
+  });
+}
+
+/**
+ * Once a day: find apps that started publishing community.lexicon.app records (Tap only follows
+ * repos with an fyi.atstore.profile, so it never sees them otherwise; discovery queues them and
+ * registers their repos with Tap), then remove store records whose owners now publish their own.
+ * The cleanup needs the store's login and is skipped without it.
+ */
+function scheduleDailyCommunityJobs() {
+  if (process.env.COMMUNITY_DAILY_JOBS === "0") return;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const discover = await runPackageScript(["listing:community-discover"]);
+      console.log(`[tap] daily community discovery exited ${discover}`);
+      if (
+        process.env.ATSTORE_IDENTIFIER?.trim() &&
+        process.env.ATSTORE_APP_PASSWORD?.trim()
+      ) {
+        const clean = await runPackageScript([
+          "listing:community-sync",
+          "--clean-only",
+          "--write",
+        ]);
+        console.log(`[tap] daily store record cleanup exited ${clean}`);
+      } else {
+        console.log(
+          "[tap] skipping store record cleanup — ATSTORE_IDENTIFIER / ATSTORE_APP_PASSWORD not set",
+        );
+      }
+    } finally {
+      running = false;
+    }
+  };
+  const next = new Date();
+  next.setUTCHours(COMMUNITY_JOBS_HOUR_UTC, 0, 0, 0);
+  if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1);
+  console.log(
+    `[tap] daily community jobs scheduled; next run ${next.toISOString()}`,
+  );
+  setTimeout(() => {
+    void run();
+    setInterval(() => void run(), 24 * 60 * 60 * 1000);
+  }, next.getTime() - Date.now());
 }
 
 main().catch((error) => {
