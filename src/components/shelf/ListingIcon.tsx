@@ -6,6 +6,7 @@ import {
   fontFamily,
   fontWeight,
 } from "../../design-system/theme/typography.stylex";
+import { getDarkIconVariant } from "../../lib/listing-icon-variants";
 
 const styles = stylex.create({
   root: {
@@ -28,6 +29,14 @@ const styles = stylex.create({
   },
   image: {
     display: "block",
+    objectFit: "cover",
+    height: "100%",
+    width: "100%",
+  },
+  // One of a light/dark pair: same as `image`, minus `display`, which the
+  // [data-icon-scheme] rules in styles.css own (StyleX's display class would
+  // outrank them).
+  schemeImage: {
     objectFit: "cover",
     height: "100%",
     width: "100%",
@@ -69,6 +78,7 @@ export function ListingIcon({
   // Remember which URL failed, so a new `src` gets a fresh attempt.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = Boolean(src) && failedSrc !== src;
+  const darkSrc = getDarkIconVariant(src);
 
   const sx = stylex.props(
     styles.root,
@@ -88,16 +98,33 @@ export function ListingIcon({
       }
     >
       {showImage ? (
-        <img
-          alt=""
-          src={src ?? undefined}
-          width={size}
-          height={size}
-          loading="lazy"
-          decoding="async"
-          onError={() => setFailedSrc(src ?? null)}
-          {...stylex.props(styles.image)}
-        />
+        <>
+          <img
+            alt=""
+            src={src ?? undefined}
+            width={size}
+            height={size}
+            loading="lazy"
+            decoding="async"
+            onError={() => setFailedSrc(src ?? null)}
+            // With a dark version, styles.css shows one of the pair per
+            // theme (CSS, so the server render never flashes the wrong one).
+            data-icon-scheme={darkSrc ? "light" : undefined}
+            {...stylex.props(darkSrc ? styles.schemeImage : styles.image)}
+          />
+          {darkSrc ? (
+            <img
+              alt=""
+              src={darkSrc}
+              width={size}
+              height={size}
+              loading="lazy"
+              decoding="async"
+              data-icon-scheme="dark"
+              {...stylex.props(styles.schemeImage)}
+            />
+          ) : null}
+        </>
       ) : (
         name.trim().slice(0, 1).toUpperCase()
       )}

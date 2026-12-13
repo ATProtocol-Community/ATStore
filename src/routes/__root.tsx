@@ -223,6 +223,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         href: "/logo.svg",
       },
       {
+        rel: "apple-touch-icon",
+        href: "/brand/apple-touch-icon.png",
+      },
+      {
         rel: "manifest",
         href: "/manifest.json",
       },
