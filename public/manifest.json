@@ -6,6 +6,16 @@
       "src": "logo.svg",
       "type": "image/svg+xml",
       "sizes": "any"
+    },
+    {
+      "src": "brand/atstore-icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "brand/atstore-icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
     }
   ],
   "start_url": ".",

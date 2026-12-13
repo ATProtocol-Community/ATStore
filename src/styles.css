@@ -53,6 +53,27 @@ body {
 }
 
 /*
+ * Listing icons with a dark-mode version (src/lib/listing-icon-variants.ts)
+ * render both images; show the one matching the theme. Follows the same
+ * data-theme rules as color-scheme in __root.tsx.
+ */
+img[data-icon-scheme="dark"],
+html[data-theme="dark"] img[data-icon-scheme="light"] {
+  display: none;
+}
+html[data-theme="dark"] img[data-icon-scheme="dark"] {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] img[data-icon-scheme="light"] {
+    display: none;
+  }
+  html[data-theme="system"] img[data-icon-scheme="dark"] {
+    display: block;
+  }
+}
+
+/*
  * Page transitions (View Transitions API; the router starts them, see
  * src/lib/view-transitions.ts). Subtle on purpose: a quick fade out, a short
  * lift-and-fade in, a fixed header, a sliding nav underline, and a listing's
