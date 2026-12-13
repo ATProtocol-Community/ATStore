@@ -90,7 +90,7 @@ export const lexicons = [
             format: "at-uri",
             maxLength: 2560,
             description:
-              "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games. Use as the subject of fyi.atstore.listing.review.",
+              "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games, or the app's community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those. Use as the subject of fyi.atstore.listing.review. Lookups also accept a converted listing's community.lexicon.app record.",
           },
           name: {
             type: "string",
@@ -282,7 +282,7 @@ export const lexicons = [
       main: {
         type: "query",
         description:
-          "Fetch one public verified listing. Provide exactly one of `uri` (fyi.atstore.listing.detail AT URI) or `externalUrl` (unique storefront URL); `externalUrl` uses the same matching rules as the former resolve endpoint.",
+          "Fetch one public verified listing. Provide exactly one of `uri` (the listing record's AT URI) or `externalUrl` (unique storefront URL); `externalUrl` uses the same matching rules as the former resolve endpoint.",
         parameters: {
           type: "params",
           properties: {
@@ -291,7 +291,7 @@ export const lexicons = [
               format: "at-uri",
               maxLength: 2560,
               description:
-                "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games. Use as the subject of fyi.atstore.listing.review.",
+                "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games, or the app's community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those. Use as the subject of fyi.atstore.listing.review. Lookups also accept a converted listing's community.lexicon.app record.",
             },
             externalUrl: {
               type: "string",
@@ -317,6 +317,83 @@ export const lexicons = [
           },
           {
             name: "AmbiguousResolution",
+          },
+        ],
+      },
+    },
+  },
+  {
+    lexicon: 1,
+    id: "fyi.atstore.directory.getListingAuth",
+    defs: {
+      main: {
+        type: "query",
+        description:
+          "How a public verified listing's app signs users in: its atproto OAuth client metadata URL (client_id) when known, and the scope that metadata publishes. Lets a PDS or client find the permissions an app asks for, e.g. to make a scoped app password, without probing the app's site itself.",
+        parameters: {
+          type: "params",
+          required: ["uri"],
+          properties: {
+            uri: {
+              type: "string",
+              format: "at-uri",
+              maxLength: 2560,
+              description: "AT URI of the fyi.atstore.listing.detail record.",
+            },
+          },
+        },
+        output: {
+          encoding: "application/json",
+          schema: {
+            type: "object",
+            required: ["uri", "authMethod"],
+            nullable: ["clientMetadataUrl", "scope", "checkedAt"],
+            properties: {
+              uri: {
+                type: "string",
+                format: "at-uri",
+                maxLength: 2560,
+              },
+              authMethod: {
+                type: "string",
+                maxLength: 32,
+                knownValues: [
+                  "oauth",
+                  "app_password",
+                  "unsupported_mobile",
+                  "unknown",
+                ],
+                description:
+                  "oauth: signs in with atproto OAuth (see clientMetadataUrl). app_password: web sign-in with an app password. unsupported_mobile: native/mobile app only. unknown: not classified yet.",
+              },
+              clientMetadataUrl: {
+                type: "string",
+                format: "uri",
+                maxLength: 2048,
+                description:
+                  "The app's OAuth client metadata URL (its client_id). Fetch it for the authoritative scope.",
+              },
+              scope: {
+                type: "string",
+                maxLength: 10000,
+                description:
+                  "The scope line from the app's client metadata as last probed. May be stale; clientMetadataUrl is authoritative.",
+              },
+              checkedAt: {
+                type: "string",
+                format: "datetime",
+                maxLength: 64,
+                description: "When this listing's sign-in was last probed.",
+              },
+            },
+          },
+        },
+        errors: [
+          {
+            name: "InvalidParams",
+          },
+          {
+            name: "ListingNotFound",
           },
         ],
       },
@@ -358,7 +435,7 @@ export const lexicons = [
             format: "at-uri",
             maxLength: 2560,
             description:
-              "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games. Use as the subject of fyi.atstore.listing.review.",
+              "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games, or the app's community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those. Use as the subject of fyi.atstore.listing.review. Lookups also accept a converted listing's community.lexicon.app record.",
           },
           name: {
             type: "string",
@@ -434,7 +511,7 @@ export const lexicons = [
       main: {
         type: "query",
         description:
-          "Directory listing search and pagination (verified listings with a listing.detail AT URI only). Filters match the at-store /apps page: values within one filter are OR'd, different filters are AND'd.",
+          "Directory listing search and pagination (verified listings with a listing record AT URI only). Filters match the at-store /apps page: values within one filter are OR'd, different filters are AND'd.",
         parameters: {
           type: "params",
           properties: {
@@ -772,7 +849,7 @@ export const lexicons = [
       main: {
         type: "record",
         description:
-          "A user favorite for an AT Store app listing. Subject is the at:// URI of a fyi.atstore.listing.detail record. Games are favorited with games.atmosphere.fave instead, so the favorite is shared with atmosphere.games; AT Store counts both.",
+          "A user favorite for an AT Store app listing. Subject is the at:// URI of the listing's record: a fyi.atstore.listing.detail, or a community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those. Games are favorited with games.atmosphere.fave instead, so the favorite is shared with atmosphere.games; AT Store counts both.",
         key: "any",
         record: {
           type: "object",
@@ -782,7 +859,7 @@ export const lexicons = [
               type: "string",
               format: "at-uri",
               description:
-                "AT URI of the fyi.atstore.listing.detail record being favorited (a games.atmosphere.define URI is also accepted for older game favorites).",
+                "AT URI of the listing record being favorited: a fyi.atstore.listing.detail, community.lexicon.app.entry or community.lexicon.app.profile (a games.atmosphere.define URI is also accepted for older game favorites).",
             },
             createdAt: {
               type: "string",
@@ -800,7 +877,7 @@ export const lexicons = [
       main: {
         type: "record",
         description:
-          "A user review of an AT Store directory listing. Subject is the at:// URI of the listing's record: a fyi.atstore.listing.detail for apps, or a games.atmosphere.define for games listed from atmosphere.games.",
+          "A user review of an AT Store directory listing. Subject is the at:// URI of the listing's record: a fyi.atstore.listing.detail for apps, a games.atmosphere.define for games listed from atmosphere.games, or a community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those.",
         key: "tid",
         record: {
           type: "object",
@@ -810,7 +887,7 @@ export const lexicons = [
               type: "string",
               format: "at-uri",
               description:
-                "AT URI of the listing being reviewed: a fyi.atstore.listing.detail or games.atmosphere.define record.",
+                "AT URI of the listing being reviewed: a fyi.atstore.listing.detail, games.atmosphere.define, community.lexicon.app.entry or community.lexicon.app.profile record.",
             },
             rating: {
               type: "integer",
@@ -1085,7 +1162,7 @@ export const lexicons = [
               format: "at-uri",
               maxLength: 2560,
               description:
-                "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games. Use as the subject of fyi.atstore.listing.review.",
+                "AT URI of the listing record: fyi.atstore.listing.detail for apps, games.atmosphere.define for games, or the app's community.lexicon.app.entry / community.lexicon.app.profile for apps listed from those. Use as the subject of fyi.atstore.listing.review. Lookups also accept a converted listing's community.lexicon.app record.",
             },
             limit: {
               type: "integer",
