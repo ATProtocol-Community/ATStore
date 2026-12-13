@@ -924,6 +924,7 @@ async function main() {
           db,
           did: evt.did,
           rkey: evt.rkey,
+          trustedPublisher: trusted.has(evt.did),
         });
         console.log(`[tap] delete applied rkey=${evt.rkey}`);
         return;

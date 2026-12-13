@@ -3,8 +3,10 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, createLink } from "@tanstack/react-router";
 import { Fragment } from "react";
 
+import { AdminReviewVisibilityButton } from "../components/AdminReviewVisibilityButton";
 import { RestrictedMarkdownContent } from "../components/restricted-markdown-content";
 import { Avatar } from "../design-system/avatar";
+import { Badge } from "../design-system/badge";
 import { Card, CardBody, CardHeader, CardTitle } from "../design-system/card";
 import { Flex } from "../design-system/flex";
 import { Link } from "../design-system/link";
@@ -192,6 +194,15 @@ function AdminReviewsPage() {
                             <Text size="sm" variant="secondary">
                               {formatDate(r.reviewCreatedAt)}
                             </Text>
+                            {r.hiddenAt ? (
+                              <Badge size="sm" variant="warning">
+                                Hidden
+                              </Badge>
+                            ) : null}
+                            <AdminReviewVisibilityButton
+                              reviewId={r.id}
+                              isHidden={r.hiddenAt != null}
+                            />
                           </Flex>
                         </Flex>
 

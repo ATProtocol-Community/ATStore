@@ -14,7 +14,18 @@ import type { SQL } from "drizzle-orm";
 import { storeListingBelongsTo } from "#/lib/atproto/listing-subject";
 import { fetchBlueskyHandleForDid } from "#/lib/bluesky-public-profile";
 import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
-import { and, desc, eq, gt, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+} from "drizzle-orm";
 
 export type ProductNotificationType =
   | "listing_liked"
@@ -214,6 +225,7 @@ export async function loadProductNotifications({
           eq(list.verificationStatus, "verified"),
           storeListingBelongsTo(list, did),
           ne(rev.authorDid, did),
+          isNull(rev.hiddenAt),
           ...window(rev.reviewCreatedAt),
         ),
       )
@@ -326,6 +338,7 @@ export async function loadProductNotifications({
         and(
           eq(list.verificationStatus, "verified"),
           ne(rep.authorDid, did),
+          isNull(rev.hiddenAt),
           or(
             storeListingBelongsTo(list, did),
             and(isNotNull(list.repoDid), eq(list.repoDid, did)),

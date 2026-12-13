@@ -56,6 +56,7 @@ import { Route as HeaderLayoutProductsProductIdEditRouteImport } from './routes/
 import { Route as HeaderLayoutEcosystemsAppAllRouteImport } from './routes/_header-layout.ecosystems.$app.all'
 import { Route as HeaderLayoutAdminLayoutAdminUnverifiedListingsRouteImport } from './routes/_header-layout._admin-layout.admin.unverified-listings'
 import { Route as HeaderLayoutAdminLayoutAdminReviewsRouteImport } from './routes/_header-layout._admin-layout.admin.reviews'
+import { Route as HeaderLayoutAdminLayoutAdminReportsRouteImport } from './routes/_header-layout._admin-layout.admin.reports'
 import { Route as HeaderLayoutAdminLayoutAdminRecentlyClaimedRouteImport } from './routes/_header-layout._admin-layout.admin.recently-claimed'
 import { Route as HeaderLayoutAdminLayoutAdminPendingClaimsRouteImport } from './routes/_header-layout._admin-layout.admin.pending-claims'
 import { Route as HeaderLayoutAdminLayoutAdminOauthUrlGapsRouteImport } from './routes/_header-layout._admin-layout.admin.oauth-url-gaps'
@@ -321,6 +322,12 @@ const HeaderLayoutAdminLayoutAdminReviewsRoute =
     path: '/admin/reviews',
     getParentRoute: () => HeaderLayoutAdminLayoutRoute,
   } as any)
+const HeaderLayoutAdminLayoutAdminReportsRoute =
+  HeaderLayoutAdminLayoutAdminReportsRouteImport.update({
+    id: '/admin/reports',
+    path: '/admin/reports',
+    getParentRoute: () => HeaderLayoutAdminLayoutRoute,
+  } as any)
 const HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute =
   HeaderLayoutAdminLayoutAdminRecentlyClaimedRouteImport.update({
     id: '/admin/recently-claimed',
@@ -420,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/admin/oauth-url-gaps': typeof HeaderLayoutAdminLayoutAdminOauthUrlGapsRoute
   '/admin/pending-claims': typeof HeaderLayoutAdminLayoutAdminPendingClaimsRoute
   '/admin/recently-claimed': typeof HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute
+  '/admin/reports': typeof HeaderLayoutAdminLayoutAdminReportsRoute
   '/admin/reviews': typeof HeaderLayoutAdminLayoutAdminReviewsRoute
   '/admin/unverified-listings': typeof HeaderLayoutAdminLayoutAdminUnverifiedListingsRoute
   '/ecosystems/$app/all': typeof HeaderLayoutEcosystemsAppAllRoute
@@ -477,6 +485,7 @@ export interface FileRoutesByTo {
   '/admin/oauth-url-gaps': typeof HeaderLayoutAdminLayoutAdminOauthUrlGapsRoute
   '/admin/pending-claims': typeof HeaderLayoutAdminLayoutAdminPendingClaimsRoute
   '/admin/recently-claimed': typeof HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute
+  '/admin/reports': typeof HeaderLayoutAdminLayoutAdminReportsRoute
   '/admin/reviews': typeof HeaderLayoutAdminLayoutAdminReviewsRoute
   '/admin/unverified-listings': typeof HeaderLayoutAdminLayoutAdminUnverifiedListingsRoute
   '/ecosystems/$app/all': typeof HeaderLayoutEcosystemsAppAllRoute
@@ -536,6 +545,7 @@ export interface FileRoutesById {
   '/_header-layout/_admin-layout/admin/oauth-url-gaps': typeof HeaderLayoutAdminLayoutAdminOauthUrlGapsRoute
   '/_header-layout/_admin-layout/admin/pending-claims': typeof HeaderLayoutAdminLayoutAdminPendingClaimsRoute
   '/_header-layout/_admin-layout/admin/recently-claimed': typeof HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute
+  '/_header-layout/_admin-layout/admin/reports': typeof HeaderLayoutAdminLayoutAdminReportsRoute
   '/_header-layout/_admin-layout/admin/reviews': typeof HeaderLayoutAdminLayoutAdminReviewsRoute
   '/_header-layout/_admin-layout/admin/unverified-listings': typeof HeaderLayoutAdminLayoutAdminUnverifiedListingsRoute
   '/_header-layout/ecosystems/$app/all': typeof HeaderLayoutEcosystemsAppAllRoute
@@ -595,6 +605,7 @@ export interface FileRouteTypes {
     | '/admin/oauth-url-gaps'
     | '/admin/pending-claims'
     | '/admin/recently-claimed'
+    | '/admin/reports'
     | '/admin/reviews'
     | '/admin/unverified-listings'
     | '/ecosystems/$app/all'
@@ -652,6 +663,7 @@ export interface FileRouteTypes {
     | '/admin/oauth-url-gaps'
     | '/admin/pending-claims'
     | '/admin/recently-claimed'
+    | '/admin/reports'
     | '/admin/reviews'
     | '/admin/unverified-listings'
     | '/ecosystems/$app/all'
@@ -710,6 +722,7 @@ export interface FileRouteTypes {
     | '/_header-layout/_admin-layout/admin/oauth-url-gaps'
     | '/_header-layout/_admin-layout/admin/pending-claims'
     | '/_header-layout/_admin-layout/admin/recently-claimed'
+    | '/_header-layout/_admin-layout/admin/reports'
     | '/_header-layout/_admin-layout/admin/reviews'
     | '/_header-layout/_admin-layout/admin/unverified-listings'
     | '/_header-layout/ecosystems/$app/all'
@@ -1081,6 +1094,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HeaderLayoutAdminLayoutAdminReviewsRouteImport
       parentRoute: typeof HeaderLayoutAdminLayoutRoute
     }
+    '/_header-layout/_admin-layout/admin/reports': {
+      id: '/_header-layout/_admin-layout/admin/reports'
+      path: '/admin/reports'
+      fullPath: '/admin/reports'
+      preLoaderRoute: typeof HeaderLayoutAdminLayoutAdminReportsRouteImport
+      parentRoute: typeof HeaderLayoutAdminLayoutRoute
+    }
     '/_header-layout/_admin-layout/admin/recently-claimed': {
       id: '/_header-layout/_admin-layout/admin/recently-claimed'
       path: '/admin/recently-claimed'
@@ -1173,6 +1193,7 @@ interface HeaderLayoutAdminLayoutRouteChildren {
   HeaderLayoutAdminLayoutAdminOauthUrlGapsRoute: typeof HeaderLayoutAdminLayoutAdminOauthUrlGapsRoute
   HeaderLayoutAdminLayoutAdminPendingClaimsRoute: typeof HeaderLayoutAdminLayoutAdminPendingClaimsRoute
   HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute: typeof HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute
+  HeaderLayoutAdminLayoutAdminReportsRoute: typeof HeaderLayoutAdminLayoutAdminReportsRoute
   HeaderLayoutAdminLayoutAdminReviewsRoute: typeof HeaderLayoutAdminLayoutAdminReviewsRoute
   HeaderLayoutAdminLayoutAdminUnverifiedListingsRoute: typeof HeaderLayoutAdminLayoutAdminUnverifiedListingsRoute
   HeaderLayoutAdminLayoutAdminIndexRoute: typeof HeaderLayoutAdminLayoutAdminIndexRoute
@@ -1194,6 +1215,8 @@ const HeaderLayoutAdminLayoutRouteChildren: HeaderLayoutAdminLayoutRouteChildren
       HeaderLayoutAdminLayoutAdminPendingClaimsRoute,
     HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute:
       HeaderLayoutAdminLayoutAdminRecentlyClaimedRoute,
+    HeaderLayoutAdminLayoutAdminReportsRoute:
+      HeaderLayoutAdminLayoutAdminReportsRoute,
     HeaderLayoutAdminLayoutAdminReviewsRoute:
       HeaderLayoutAdminLayoutAdminReviewsRoute,
     HeaderLayoutAdminLayoutAdminUnverifiedListingsRoute:

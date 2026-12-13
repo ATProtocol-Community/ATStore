@@ -1,7 +1,10 @@
 import type { FyiAtstoreListingDetail } from "#/lib/atproto/listing-record";
 
 import { COLLECTION } from "#/lib/atproto/nsids";
-import { resolveListingVerificationStatus } from "#/lib/atproto/tap-listing-sync";
+import {
+  findSurvivingListingRecord,
+  resolveListingVerificationStatus,
+} from "#/lib/atproto/tap-listing-sync";
 import { describe, expect, it } from "vitest";
 
 const STORE = "did:plc:store";
@@ -77,5 +80,47 @@ describe("resolveListingVerificationStatus", () => {
         existingPriorAtUri: oldOwnerRecordUri,
       }),
     ).toBe("unverified");
+  });
+});
+
+describe("findSurvivingListingRecord", () => {
+  const rec = (slug: string, externalUrl: string) =>
+    ({ slug, externalUrl }) as FyiAtstoreListingDetail;
+  const listing = {
+    deletedRkey: "a",
+    slug: "zelk-tv",
+    sourceUrl: "https://tv.zelk.space",
+  };
+
+  it("picks the other record with the same slug", () => {
+    const survivor = findSurvivingListingRecord(
+      [
+        { rkey: "a", record: rec("zelk-tv", "https://tv.zelk.space") },
+        { rkey: "c", record: rec("other", "https://other.example") },
+        { rkey: "b", record: rec("zelk-tv", "https://tv.zelk.space") },
+      ],
+      listing,
+    );
+    expect(survivor?.rkey).toBe("b");
+  });
+
+  it("falls back to the same product URL when the slug changed", () => {
+    const survivor = findSurvivingListingRecord(
+      [{ rkey: "b", record: rec("zelktv", " https://tv.zelk.space ") }],
+      listing,
+    );
+    expect(survivor?.rkey).toBe("b");
+  });
+
+  it("returns null when only the deleted record or unrelated ones remain", () => {
+    expect(
+      findSurvivingListingRecord(
+        [
+          { rkey: "a", record: rec("zelk-tv", "https://tv.zelk.space") },
+          { rkey: "c", record: rec("other", "https://other.example") },
+        ],
+        listing,
+      ),
+    ).toBeNull();
   });
 });

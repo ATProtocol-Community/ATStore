@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useQuery } from "@tanstack/react-query";
 import { createLink } from "@tanstack/react-router";
-import { BadgeCheck, Info } from "lucide-react";
+import { BadgeCheck, Flag, Info } from "lucide-react";
 
 import type { DirectoryListingDetail } from "../../../integrations/tanstack-query/api-directory-listings.functions";
 import type { SnapshotTeamMember } from "../../../lib/listing-page-snapshot.types";
@@ -14,6 +14,7 @@ import {
   fontWeight,
 } from "../../../design-system/theme/typography.stylex";
 import { directoryListingApi } from "../../../integrations/tanstack-query/api-directory-listings.functions";
+import { user } from "../../../integrations/tanstack-query/api-user.functions";
 import {
   formatAppTagLabel,
   getAppTagLinkOptions,
@@ -27,6 +28,7 @@ import { GermNetworkBadge } from "../../GermNetworkBadge";
 import { ListingOAuthScopesPopoverChip } from "../../ListingOAuthScopesPopoverChip";
 import { listingOAuthScopesPopoverChipShouldRender } from "../../ListingOAuthScopesPopoverChip.logic";
 import { ListingSpacesChip } from "../../ListingSpacesChip";
+import { ReportContentDialog } from "../../ReportContentDialog";
 import {
   APP_STORE_LABELS,
   formatListingDate,
@@ -96,6 +98,10 @@ const styles = stylex.create({
   },
   claim: {
     marginTop: 14,
+  },
+  report: {
+    alignSelf: "start",
+    color: uiColor.text1,
   },
 });
 
@@ -275,7 +281,39 @@ export function ListingSidebar({
         {updated ? <DetailRow term="Updated">{updated}</DetailRow> : null}
       </DetailList>
       <ProvenanceCard listing={listing} productId={productId} />
+      <ReportListingButton listing={listing} productId={productId} />
     </aside>
+  );
+}
+
+/** Signed-in visitors (not the listing's own editors) can flag the listing for admins. */
+function ReportListingButton({
+  listing,
+  productId,
+}: {
+  listing: DirectoryListingDetail;
+  productId: string;
+}) {
+  const { data: session } = useQuery(user.getSessionQueryOptions);
+  const { data: editAccess } = useQuery(
+    directoryListingApi.getProductListingEditAccessQueryOptions(productId),
+  );
+
+  if (!session?.user?.did || editAccess?.canEdit) {
+    return null;
+  }
+
+  return (
+    <ReportContentDialog
+      subject={{ subjectType: "listing", listingId: listing.id }}
+      subjectName={listing.name}
+      trigger={
+        <Button variant="tertiary" size="sm" style={styles.report}>
+          <Flag size={14} aria-hidden />
+          Report listing
+        </Button>
+      }
+    />
   );
 }
 

@@ -85,6 +85,9 @@ function RouteComponent() {
             </SidebarLink>
           </SidebarSection>
           <SidebarSection title="Listings">
+            <SidebarLink to="/admin/reports" activeProps={{ isActive: true }}>
+              Reports
+            </SidebarLink>
             <SidebarLink to="/admin/reviews" activeProps={{ isActive: true }}>
               Reviews
             </SidebarLink>

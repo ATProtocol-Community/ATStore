@@ -23,7 +23,7 @@ import {
   mentionVolumeSignal,
   ratingSignalFromAverage,
 } from "#/lib/trending/score";
-import { and, eq, gte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, ne, sql } from "drizzle-orm";
 
 function windowStart(): Date {
   const days = trendingDecayWindowDays();
@@ -174,6 +174,7 @@ async function fetchRecentReviewSignal(
       and(
         eq(schema.storeListingReviews.storeListingId, storeListingId),
         gte(schema.storeListingReviews.reviewCreatedAt, since),
+        isNull(schema.storeListingReviews.hiddenAt),
       ),
     );
 

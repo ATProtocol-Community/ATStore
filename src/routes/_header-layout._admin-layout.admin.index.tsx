@@ -77,8 +77,8 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "repeat(1, minmax(0, 1fr))",
+      "@media (min-width: 1100px)": "repeat(4, minmax(0, 1fr))",
       "@media (min-width: 640px)": "repeat(2, minmax(0, 1fr))",
-      "@media (min-width: 900px)": "repeat(3, minmax(0, 1fr))",
     },
     width: "100%",
   },
@@ -428,6 +428,11 @@ function AdminOverviewPage() {
             count={totalClaimed}
             title="Total claimed"
             to="/admin/recently-claimed"
+          />
+          <KpiCard
+            count={data.openReportCount}
+            title="Open reports"
+            to="/admin/reports"
           />
         </div>
 
