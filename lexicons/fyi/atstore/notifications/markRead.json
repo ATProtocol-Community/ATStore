@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "fyi.atstore.notifications.markRead",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Mark notifications created at or before seenAt as read for the authenticated account. Read state is shared with the AT Store website and other clients. Requires service auth.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "seenAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "Defaults to now. Times in the future are clamped to now. Usually the createdAt of the newest notification shown."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["seenAt"],
+          "properties": {
+            "seenAt": { "type": "string", "format": "datetime" }
+          }
+        }
+      },
+      "errors": [
+        { "name": "AuthenticationRequired" },
+        { "name": "InvalidRequest" }
+      ]
+    }
+  }
+}

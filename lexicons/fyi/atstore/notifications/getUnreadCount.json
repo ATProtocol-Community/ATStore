@@ -1,0 +1,26 @@
+{
+  "lexicon": 1,
+  "id": "fyi.atstore.notifications.getUnreadCount",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Count the authenticated account's notifications created after seenAt (capped at 100). Requires service auth.",
+      "parameters": {
+        "type": "params",
+        "properties": {}
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["count"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "seenAt": { "type": "string", "format": "datetime" }
+          }
+        }
+      },
+      "errors": [{ "name": "AuthenticationRequired" }]
+    }
+  }
+}

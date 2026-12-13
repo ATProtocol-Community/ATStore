@@ -25,6 +25,7 @@ import { Route as HeaderLayoutStatsRouteImport } from './routes/_header-layout.s
 import { Route as HeaderLayoutSearchRouteImport } from './routes/_header-layout.search'
 import { Route as HeaderLayoutNotificationsRouteImport } from './routes/_header-layout.notifications'
 import { Route as HeaderLayoutAdminLayoutRouteImport } from './routes/_header-layout._admin-layout'
+import { Route as DotwellKnownDidDotjsonRouteImport } from './routes/[.]well-known.did[.]json'
 import { Route as LocaleAboutRouteImport } from './routes/$locale.about'
 import { Route as HeaderLayoutGamesIndexRouteImport } from './routes/_header-layout.games.index'
 import { Route as HeaderLayoutAppsIndexRouteImport } from './routes/_header-layout.apps.index'
@@ -144,6 +145,11 @@ const HeaderLayoutNotificationsRoute =
 const HeaderLayoutAdminLayoutRoute = HeaderLayoutAdminLayoutRouteImport.update({
   id: '/_admin-layout',
   getParentRoute: () => HeaderLayoutRoute,
+} as any)
+const DotwellKnownDidDotjsonRoute = DotwellKnownDidDotjsonRouteImport.update({
+  id: '/.well-known/did.json',
+  path: '/.well-known/did.json',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const LocaleAboutRoute = LocaleAboutRouteImport.update({
   id: '/about',
@@ -382,6 +388,7 @@ export interface FileRoutesByFullPath {
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
   '/$locale/about': typeof LocaleAboutRoute
+  '/.well-known/did.json': typeof DotwellKnownDidDotjsonRoute
   '/notifications': typeof HeaderLayoutNotificationsRoute
   '/search': typeof HeaderLayoutSearchRoute
   '/stats': typeof HeaderLayoutStatsRoute
@@ -437,6 +444,7 @@ export interface FileRoutesByTo {
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
   '/$locale/about': typeof LocaleAboutRoute
+  '/.well-known/did.json': typeof DotwellKnownDidDotjsonRoute
   '/': typeof HeaderLayoutIndexRoute
   '/notifications': typeof HeaderLayoutNotificationsRoute
   '/search': typeof HeaderLayoutSearchRoute
@@ -494,6 +502,7 @@ export interface FileRoutesById {
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
   '/$locale/about': typeof LocaleAboutRoute
+  '/.well-known/did.json': typeof DotwellKnownDidDotjsonRoute
   '/_header-layout/_admin-layout': typeof HeaderLayoutAdminLayoutRouteWithChildren
   '/_header-layout/notifications': typeof HeaderLayoutNotificationsRoute
   '/_header-layout/search': typeof HeaderLayoutSearchRoute
@@ -554,6 +563,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/login'
     | '/$locale/about'
+    | '/.well-known/did.json'
     | '/notifications'
     | '/search'
     | '/stats'
@@ -609,6 +619,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/login'
     | '/$locale/about'
+    | '/.well-known/did.json'
     | '/'
     | '/notifications'
     | '/search'
@@ -665,6 +676,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/login'
     | '/$locale/about'
+    | '/.well-known/did.json'
     | '/_header-layout/_admin-layout'
     | '/_header-layout/notifications'
     | '/_header-layout/search'
@@ -723,6 +735,7 @@ export interface RootRouteChildren {
   HeaderLayoutRoute: typeof HeaderLayoutRouteWithChildren
   HomeRoute: typeof HomeRoute
   LoginRoute: typeof LoginRoute
+  DotwellKnownDidDotjsonRoute: typeof DotwellKnownDidDotjsonRoute
   ApiStatsDotjsonRoute: typeof ApiStatsDotjsonRoute
   OgProfileRoute: typeof OgProfileRoute
   OgReviewRoute: typeof OgReviewRoute
@@ -850,6 +863,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof HeaderLayoutAdminLayoutRouteImport
       parentRoute: typeof HeaderLayoutRoute
+    }
+    '/.well-known/did.json': {
+      id: '/.well-known/did.json'
+      path: '/.well-known/did.json'
+      fullPath: '/.well-known/did.json'
+      preLoaderRoute: typeof DotwellKnownDidDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/$locale/about': {
       id: '/$locale/about'
@@ -1280,6 +1300,7 @@ const rootRouteChildren: RootRouteChildren = {
   HeaderLayoutRoute: HeaderLayoutRouteWithChildren,
   HomeRoute: HomeRoute,
   LoginRoute: LoginRoute,
+  DotwellKnownDidDotjsonRoute: DotwellKnownDidDotjsonRoute,
   ApiStatsDotjsonRoute: ApiStatsDotjsonRoute,
   OgProfileRoute: OgProfileRoute,
   OgReviewRoute: OgReviewRoute,

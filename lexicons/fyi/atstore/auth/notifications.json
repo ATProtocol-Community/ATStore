@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "fyi.atstore.authNotifications",
+  "description": "OAuth permission bundle for third-party apps that read a user's AT Store notifications through service auth.",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "Read AT Store notifications",
+      "detail": "See your AT Store notifications and mark them read",
+      "permissions": [
+        {
+          "type": "permission",
+          "resource": "rpc",
+          "lxm": [
+            "fyi.atstore.notifications.list",
+            "fyi.atstore.notifications.getUnreadCount",
+            "fyi.atstore.notifications.markRead"
+          ],
+          "inheritAud": true
+        }
+      ]
+    }
+  }
+}

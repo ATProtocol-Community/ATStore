@@ -2,6 +2,7 @@
 export const NSID = {
   authBasic: "fyi.atstore.authBasic",
   authThirdPartyReviews: "fyi.atstore.authThirdPartyReviews",
+  authNotifications: "fyi.atstore.authNotifications",
   profile: "fyi.atstore.profile",
   listingDetail: "fyi.atstore.listing.detail",
   listingSidecar: "fyi.atstore.listing.sidecar",
@@ -13,6 +14,9 @@ export const NSID = {
   directoryGetListing: "fyi.atstore.directory.getListing",
   reviewsListForListing: "fyi.atstore.reviews.listForListing",
   serverDescribe: "fyi.atstore.server.describe",
+  notificationsList: "fyi.atstore.notifications.list",
+  notificationsGetUnreadCount: "fyi.atstore.notifications.getUnreadCount",
+  notificationsMarkRead: "fyi.atstore.notifications.markRead",
 } as const;
 
 /** Stable strings for `/xrpc/:nsid` routing and docs. */
@@ -21,7 +25,17 @@ export const ATSTORE_XRPC_METHOD = {
   directoryGetListing: NSID.directoryGetListing,
   reviewsListForListing: NSID.reviewsListForListing,
   serverDescribe: NSID.serverDescribe,
+  notificationsList: NSID.notificationsList,
+  notificationsGetUnreadCount: NSID.notificationsGetUnreadCount,
+  notificationsMarkRead: NSID.notificationsMarkRead,
 } as const;
+
+/** XRPC methods that act for a signed-in account (service auth required). */
+export const ATSTORE_AUTHENTICATED_XRPC_METHODS: ReadonlyArray<string> = [
+  NSID.notificationsList,
+  NSID.notificationsGetUnreadCount,
+  NSID.notificationsMarkRead,
+];
 
 /** Standard.site (product updates / permalinks). */
 export const STANDARD_SITE_NSID = {
