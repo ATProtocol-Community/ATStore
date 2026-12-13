@@ -12,7 +12,7 @@ import {
   OG_IMAGE_WIDTH,
   renderOg,
 } from "#/lib/render-og.server";
-import { and, avg, count, desc, eq } from "drizzle-orm";
+import { and, avg, count, desc, eq, isNull } from "drizzle-orm";
 import satori from "satori";
 
 const OG_WIDTH = OG_IMAGE_WIDTH;
@@ -216,7 +216,13 @@ export const Route = createFileRoute("/og/profile")({
                 })
                 .from(reviews)
                 .innerJoin(listings, eq(reviews.storeListingId, listings.id))
-                .where(and(eq(reviews.authorDid, did), verified)),
+                .where(
+                  and(
+                    eq(reviews.authorDid, did),
+                    isNull(reviews.hiddenAt),
+                    verified,
+                  ),
+                ),
               db
                 .select({ favoritesCount: count() })
                 .from(favorites)

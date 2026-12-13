@@ -10,7 +10,7 @@ import {
   OG_IMAGE_WIDTH,
   renderOg,
 } from "#/lib/render-og.server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import satori from "satori";
 
 const OG_WIDTH = OG_IMAGE_WIDTH;
@@ -340,6 +340,7 @@ export const Route = createFileRoute("/og/review")({
                 eq(listings.verificationStatus, "verified"),
                 eq(listings.id, listingId),
                 eq(rev.id, reviewId),
+                isNull(rev.hiddenAt),
               ),
             )
             .limit(1);

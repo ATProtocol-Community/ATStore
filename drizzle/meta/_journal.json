@@ -344,6 +344,13 @@
       "when": 1780000000000,
       "tag": "0049_community_app_dismissals",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1780100000000,
+      "tag": "0050_content_reports",
+      "breakpoints": true
     }
   ]
 }

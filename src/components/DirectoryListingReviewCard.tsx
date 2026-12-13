@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as TanstackLink, createLink } from "@tanstack/react-router";
 import {
   ChevronDown,
+  Flag,
   MessageCircle,
   MoreHorizontal,
   Pencil,
@@ -45,6 +46,7 @@ import { directoryListingApi } from "../integrations/tanstack-query/api-director
 import { blueskyReviewShareIntentHref } from "../lib/bluesky-review-share";
 import { getDirectoryListingSlug } from "../lib/directory-listing-slugs";
 import { getInitials } from "../lib/get-initials";
+import { ReportContentDialog } from "./ReportContentDialog";
 import { RestrictedMarkdownContent } from "./restricted-markdown-content";
 import { formatReviewDate } from "./shelf/listing/listing-helpers";
 import { ListingIcon } from "./shelf/ListingIcon";
@@ -806,6 +808,7 @@ export function DirectoryListingReviewCard({
 }: DirectoryListingReviewCardProps) {
   const queryClient = useQueryClient();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
 
   const mergedListingRepoDid =
     listingRepoDid ?? reviewedListing?.repoDid ?? null;
@@ -826,6 +829,8 @@ export function DirectoryListingReviewCard({
   const reviewerHandle = replyHandleLabel(review.authorHandle);
   const isAuthor =
     viewerDid != null && viewerDid !== "" && viewerDid === review.authorDid;
+  /** Signed-in viewers can report other people's reviews. */
+  const canReport = viewerDid != null && viewerDid !== "" && !isAuthor;
   const listingProductId = reviewedListing
     ? getDirectoryListingSlug(reviewedListing)
     : null;
@@ -964,7 +969,7 @@ export function DirectoryListingReviewCard({
                 <Share size={15} />
               </IconButtonLink>
             ) : null}
-            {isAuthor ? (
+            {isAuthor || canReport ? (
               <Menu
                 placement="bottom end"
                 trigger={
@@ -978,20 +983,31 @@ export function DirectoryListingReviewCard({
                   </IconButton>
                 }
               >
-                <MenuItem
-                  onPress={() => onEditReview?.()}
-                  isDisabled={onEditReview == null}
-                  prefix={<Pencil size={16} />}
-                >
-                  Edit review
-                </MenuItem>
-                <MenuItem
-                  variant="destructive"
-                  onPress={() => setDeleteDialogOpen(true)}
-                  prefix={<Trash2 size={16} />}
-                >
-                  Delete review
-                </MenuItem>
+                {isAuthor ? (
+                  <>
+                    <MenuItem
+                      onPress={() => onEditReview?.()}
+                      isDisabled={onEditReview == null}
+                      prefix={<Pencil size={16} />}
+                    >
+                      Edit review
+                    </MenuItem>
+                    <MenuItem
+                      variant="destructive"
+                      onPress={() => setDeleteDialogOpen(true)}
+                      prefix={<Trash2 size={16} />}
+                    >
+                      Delete review
+                    </MenuItem>
+                  </>
+                ) : (
+                  <MenuItem
+                    onPress={() => setReportDialogOpen(true)}
+                    prefix={<Flag size={16} />}
+                  >
+                    Report review
+                  </MenuItem>
+                )}
               </Menu>
             ) : null}
           </div>
@@ -1015,6 +1031,19 @@ export function DirectoryListingReviewCard({
           />
         ) : null}
       </article>
+
+      {canReport ? (
+        <ReportContentDialog
+          subject={{
+            subjectType: "review",
+            listingId,
+            reviewId: review.id,
+          }}
+          subjectName={`review by ${authorLabel}`}
+          isOpen={reportDialogOpen}
+          onOpenChange={setReportDialogOpen}
+        />
+      ) : null}
 
       <AlertDialog
         isOpen={deleteDialogOpen}

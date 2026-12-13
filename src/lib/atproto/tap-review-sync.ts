@@ -5,7 +5,7 @@ import { storeListingMatchesSubject } from "#/lib/atproto/listing-subject";
 import { COLLECTION, NSID } from "#/lib/atproto/nsids";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
 import { recomputeListingTrending } from "#/lib/trending/recompute-listing-trending";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 const reviewBodySchema = z.object({
@@ -104,7 +104,12 @@ export async function recomputeListingReviewAggregates(
       >`avg(${schema.storeListingReviews.rating}::double precision)`,
     })
     .from(schema.storeListingReviews)
-    .where(eq(schema.storeListingReviews.storeListingId, storeListingId));
+    .where(
+      and(
+        eq(schema.storeListingReviews.storeListingId, storeListingId),
+        isNull(schema.storeListingReviews.hiddenAt),
+      ),
+    );
 
   const count = Number(agg?.cnt ?? 0);
   const avgRaw = agg?.avg;
