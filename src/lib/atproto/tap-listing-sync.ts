@@ -939,6 +939,18 @@ async function repointListingToSurvivingRecord(
 
   const deletedAtUri = atUriFor(did, rkey);
   const survivorAtUri = atUriFor(did, survivor.rkey);
+
+  /**
+   * The survivor already has its own row (e.g. matched by product URL under a different slug): the
+   * listing lives on there, and moving this row onto its `at_uri` would hit the unique index and
+   * make Tap redeliver the delete forever. Delete this row as before.
+   */
+  const [survivorRow] = await db
+    .select({ id: t.id })
+    .from(t)
+    .where(eq(t.atUri, survivorAtUri))
+    .limit(1);
+  if (survivorRow) return false;
   /**
    * Point the row at the survivor first so the upsert below sees the same (repo, rkey) and keeps
    * the row's verification status (see `resolveListingVerificationStatus`), and remember the
