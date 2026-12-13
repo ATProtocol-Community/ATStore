@@ -17,8 +17,11 @@ import { Route as OgIndexRouteImport } from './routes/og.index'
 import { Route as HeaderLayoutIndexRouteImport } from './routes/_header-layout.index'
 import { Route as XrpcNsidRouteImport } from './routes/xrpc.$nsid'
 import { Route as OgTagRouteImport } from './routes/og.tag'
+import { Route as OgStatsRouteImport } from './routes/og.stats'
 import { Route as OgReviewRouteImport } from './routes/og.review'
 import { Route as OgProfileRouteImport } from './routes/og.profile'
+import { Route as ApiStatsDotjsonRouteImport } from './routes/api.stats[.]json'
+import { Route as HeaderLayoutStatsRouteImport } from './routes/_header-layout.stats'
 import { Route as HeaderLayoutSearchRouteImport } from './routes/_header-layout.search'
 import { Route as HeaderLayoutNotificationsRouteImport } from './routes/_header-layout.notifications'
 import { Route as HeaderLayoutAdminLayoutRouteImport } from './routes/_header-layout._admin-layout'
@@ -102,6 +105,11 @@ const OgTagRoute = OgTagRouteImport.update({
   path: '/og/tag',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OgStatsRoute = OgStatsRouteImport.update({
+  id: '/og/stats',
+  path: '/og/stats',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OgReviewRoute = OgReviewRouteImport.update({
   id: '/og/review',
   path: '/og/review',
@@ -111,6 +119,16 @@ const OgProfileRoute = OgProfileRouteImport.update({
   id: '/og/profile',
   path: '/og/profile',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStatsDotjsonRoute = ApiStatsDotjsonRouteImport.update({
+  id: '/api/stats.json',
+  path: '/api/stats.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HeaderLayoutStatsRoute = HeaderLayoutStatsRouteImport.update({
+  id: '/stats',
+  path: '/stats',
+  getParentRoute: () => HeaderLayoutRoute,
 } as any)
 const HeaderLayoutSearchRoute = HeaderLayoutSearchRouteImport.update({
   id: '/search',
@@ -366,8 +384,11 @@ export interface FileRoutesByFullPath {
   '/$locale/about': typeof LocaleAboutRoute
   '/notifications': typeof HeaderLayoutNotificationsRoute
   '/search': typeof HeaderLayoutSearchRoute
+  '/stats': typeof HeaderLayoutStatsRoute
+  '/api/stats.json': typeof ApiStatsDotjsonRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
+  '/og/stats': typeof OgStatsRoute
   '/og/tag': typeof OgTagRoute
   '/xrpc/$nsid': typeof XrpcNsidRoute
   '/og/': typeof OgIndexRoute
@@ -419,8 +440,11 @@ export interface FileRoutesByTo {
   '/': typeof HeaderLayoutIndexRoute
   '/notifications': typeof HeaderLayoutNotificationsRoute
   '/search': typeof HeaderLayoutSearchRoute
+  '/stats': typeof HeaderLayoutStatsRoute
+  '/api/stats.json': typeof ApiStatsDotjsonRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
+  '/og/stats': typeof OgStatsRoute
   '/og/tag': typeof OgTagRoute
   '/xrpc/$nsid': typeof XrpcNsidRoute
   '/og': typeof OgIndexRoute
@@ -473,8 +497,11 @@ export interface FileRoutesById {
   '/_header-layout/_admin-layout': typeof HeaderLayoutAdminLayoutRouteWithChildren
   '/_header-layout/notifications': typeof HeaderLayoutNotificationsRoute
   '/_header-layout/search': typeof HeaderLayoutSearchRoute
+  '/_header-layout/stats': typeof HeaderLayoutStatsRoute
+  '/api/stats.json': typeof ApiStatsDotjsonRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
+  '/og/stats': typeof OgStatsRoute
   '/og/tag': typeof OgTagRoute
   '/xrpc/$nsid': typeof XrpcNsidRoute
   '/_header-layout/': typeof HeaderLayoutIndexRoute
@@ -529,8 +556,11 @@ export interface FileRouteTypes {
     | '/$locale/about'
     | '/notifications'
     | '/search'
+    | '/stats'
+    | '/api/stats.json'
     | '/og/profile'
     | '/og/review'
+    | '/og/stats'
     | '/og/tag'
     | '/xrpc/$nsid'
     | '/og/'
@@ -582,8 +612,11 @@ export interface FileRouteTypes {
     | '/'
     | '/notifications'
     | '/search'
+    | '/stats'
+    | '/api/stats.json'
     | '/og/profile'
     | '/og/review'
+    | '/og/stats'
     | '/og/tag'
     | '/xrpc/$nsid'
     | '/og'
@@ -635,8 +668,11 @@ export interface FileRouteTypes {
     | '/_header-layout/_admin-layout'
     | '/_header-layout/notifications'
     | '/_header-layout/search'
+    | '/_header-layout/stats'
+    | '/api/stats.json'
     | '/og/profile'
     | '/og/review'
+    | '/og/stats'
     | '/og/tag'
     | '/xrpc/$nsid'
     | '/_header-layout/'
@@ -687,8 +723,10 @@ export interface RootRouteChildren {
   HeaderLayoutRoute: typeof HeaderLayoutRouteWithChildren
   HomeRoute: typeof HomeRoute
   LoginRoute: typeof LoginRoute
+  ApiStatsDotjsonRoute: typeof ApiStatsDotjsonRoute
   OgProfileRoute: typeof OgProfileRoute
   OgReviewRoute: typeof OgReviewRoute
+  OgStatsRoute: typeof OgStatsRoute
   OgTagRoute: typeof OgTagRoute
   XrpcNsidRoute: typeof XrpcNsidRoute
   OgIndexRoute: typeof OgIndexRoute
@@ -757,6 +795,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OgTagRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/og/stats': {
+      id: '/og/stats'
+      path: '/og/stats'
+      fullPath: '/og/stats'
+      preLoaderRoute: typeof OgStatsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/review': {
       id: '/og/review'
       path: '/og/review'
@@ -770,6 +815,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/og/profile'
       preLoaderRoute: typeof OgProfileRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/stats.json': {
+      id: '/api/stats.json'
+      path: '/api/stats.json'
+      fullPath: '/api/stats.json'
+      preLoaderRoute: typeof ApiStatsDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_header-layout/stats': {
+      id: '/_header-layout/stats'
+      path: '/stats'
+      fullPath: '/stats'
+      preLoaderRoute: typeof HeaderLayoutStatsRouteImport
+      parentRoute: typeof HeaderLayoutRoute
     }
     '/_header-layout/search': {
       id: '/_header-layout/search'
@@ -1153,6 +1212,7 @@ interface HeaderLayoutRouteChildren {
   HeaderLayoutAdminLayoutRoute: typeof HeaderLayoutAdminLayoutRouteWithChildren
   HeaderLayoutNotificationsRoute: typeof HeaderLayoutNotificationsRoute
   HeaderLayoutSearchRoute: typeof HeaderLayoutSearchRoute
+  HeaderLayoutStatsRoute: typeof HeaderLayoutStatsRoute
   HeaderLayoutIndexRoute: typeof HeaderLayoutIndexRoute
   HeaderLayoutAppsTagRoute: typeof HeaderLayoutAppsTagRoute
   HeaderLayoutAppsAllRoute: typeof HeaderLayoutAppsAllRoute
@@ -1181,6 +1241,7 @@ const HeaderLayoutRouteChildren: HeaderLayoutRouteChildren = {
   HeaderLayoutAdminLayoutRoute: HeaderLayoutAdminLayoutRouteWithChildren,
   HeaderLayoutNotificationsRoute: HeaderLayoutNotificationsRoute,
   HeaderLayoutSearchRoute: HeaderLayoutSearchRoute,
+  HeaderLayoutStatsRoute: HeaderLayoutStatsRoute,
   HeaderLayoutIndexRoute: HeaderLayoutIndexRoute,
   HeaderLayoutAppsTagRoute: HeaderLayoutAppsTagRoute,
   HeaderLayoutAppsAllRoute: HeaderLayoutAppsAllRoute,
@@ -1219,8 +1280,10 @@ const rootRouteChildren: RootRouteChildren = {
   HeaderLayoutRoute: HeaderLayoutRouteWithChildren,
   HomeRoute: HomeRoute,
   LoginRoute: LoginRoute,
+  ApiStatsDotjsonRoute: ApiStatsDotjsonRoute,
   OgProfileRoute: OgProfileRoute,
   OgReviewRoute: OgReviewRoute,
+  OgStatsRoute: OgStatsRoute,
   OgTagRoute: OgTagRoute,
   XrpcNsidRoute: XrpcNsidRoute,
   OgIndexRoute: OgIndexRoute,

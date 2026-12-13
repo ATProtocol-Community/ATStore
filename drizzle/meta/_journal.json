@@ -323,6 +323,27 @@
       "when": 1779700000000,
       "tag": "0046_store_listing_team",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1779800000000,
+      "tag": "0047_store_listing_community_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1779900000000,
+      "tag": "0048_store_listing_web_apps",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1780000000000,
+      "tag": "0049_community_app_dismissals",
+      "breakpoints": true
     }
   ]
 }

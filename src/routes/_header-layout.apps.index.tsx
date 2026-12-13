@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { SearchX, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import type {
   BrowseFacet,
@@ -59,6 +59,7 @@ import {
 import { getDirectoryCategoryOption } from "../lib/directory-categories";
 import { GAMES_APP_TAG_SLUG } from "../lib/game-listing";
 import { buildAppTagOgImageUrl, buildRouteOgMeta } from "../lib/og-meta";
+import { useDebouncedQueryDraft } from "../lib/useDebouncedQueryDraft";
 
 const QUERY_DEBOUNCE_MS = 250;
 
@@ -544,24 +545,17 @@ function BrowseHero({
 /** Text search kept in the URL (`?q=`), debounced so typing doesn't spam history. */
 function BrowseQueryField({ query }: { query: string }) {
   const navigate = Route.useNavigate();
-  const [draft, setDraft] = useState(query);
-
-  useEffect(() => {
-    setDraft(query);
-  }, [query]);
-
-  useEffect(() => {
-    const next = draft.trim();
-    if (next === query) return;
-    const timeout = setTimeout(() => {
+  const [draft, setDraft] = useDebouncedQueryDraft(
+    query,
+    (next) => {
       void navigate({
         search: (prev) => ({ ...prev, q: next || undefined, page: undefined }),
         replace: true,
         resetScroll: false,
       });
-    }, QUERY_DEBOUNCE_MS);
-    return () => clearTimeout(timeout);
-  }, [draft, query, navigate]);
+    },
+    QUERY_DEBOUNCE_MS,
+  );
 
   return (
     <SearchField

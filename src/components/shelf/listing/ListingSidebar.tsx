@@ -18,6 +18,7 @@ import {
   formatAppTagLabel,
   getAppTagLinkOptions,
 } from "../../../lib/app-tag-metadata";
+import { isCommunityOnlyListing } from "../../../lib/community-listing";
 import { isGameOnlyListing } from "../../../lib/game-listing";
 import { summarizeListingSpaces } from "../../../lib/oauth-space-scopes";
 import { FundingPopoverChip } from "../../funding-popover-chip";
@@ -27,11 +28,14 @@ import { ListingOAuthScopesPopoverChip } from "../../ListingOAuthScopesPopoverCh
 import { listingOAuthScopesPopoverChipShouldRender } from "../../ListingOAuthScopesPopoverChip.logic";
 import { ListingSpacesChip } from "../../ListingSpacesChip";
 import {
+  APP_STORE_LABELS,
   formatListingDate,
+  getAppStoreKind,
   getCategoryDisplayLabel,
   getDataProducerGroups,
   getDisplayCategorySlug,
   getListingLinkLabel,
+  getListingStoreLinks,
   getUrlDomain,
 } from "./listing-helpers";
 import {
@@ -110,13 +114,20 @@ export function ListingSidebar({
   /** Resolved team profiles from the page snapshot. */
   teamProfiles?: ReadonlyArray<SnapshotTeamMember>;
 }) {
-  const website = listing.externalUrl?.trim() || null;
+  const externalUrl = listing.externalUrl?.trim() || null;
+  const website =
+    externalUrl && !getAppStoreKind(externalUrl) ? externalUrl : null;
   const domain = getUrlDomain(website);
+  const storeLinks = getListingStoreLinks(externalUrl, listing.links);
+  const shownStoreUrls = new Set(storeLinks.map((store) => store.url));
+  const otherLinks = listing.links.filter(
+    (link) => !shownStoreUrls.has(link.url),
+  );
   const handle = listing.productAccountHandle?.trim().replace(/^@/, "");
   const categorySlug = getDisplayCategorySlug(listing.categorySlugs);
   const producers = getDataProducerGroups(listing.oauthProbe?.oauthLexiconKeys);
   const showScopes =
-    Boolean(website) &&
+    Boolean(externalUrl) &&
     listingOAuthScopesPopoverChipShouldRender({
       oauthProbe: listing.oauthProbe,
     });
@@ -144,6 +155,15 @@ export function ListingSidebar({
             <DetailExternalLink href={website}>
               {domain ?? website}
             </DetailExternalLink>
+          </DetailRow>
+        ) : null}
+        {storeLinks.length > 0 ? (
+          <DetailRow term="Download">
+            {storeLinks.map((store) => (
+              <DetailExternalLink key={store.kind} href={store.url}>
+                {APP_STORE_LABELS[store.kind]}
+              </DetailExternalLink>
+            ))}
           </DetailRow>
         ) : null}
         {handle || listing.productAccountDid ? (
@@ -203,9 +223,9 @@ export function ListingSidebar({
             </SmallArrowLink>
           </DetailRow>
         ) : null}
-        {listing.links.length > 0 ? (
+        {otherLinks.length > 0 ? (
           <DetailRow term="Links">
-            {listing.links.map((link, index) => (
+            {otherLinks.map((link, index) => (
               <DetailExternalLink
                 key={`${link.type}-${link.url}-${String(index)}`}
                 href={link.url}
@@ -215,7 +235,7 @@ export function ListingSidebar({
             ))}
           </DetailRow>
         ) : null}
-        {(showScopes && website) || supportsSpaces ? (
+        {(showScopes && externalUrl) || supportsSpaces ? (
           <DetailRow term="Permissions">
             {supportsSpaces ? (
               <ListingSpacesChip
@@ -223,10 +243,10 @@ export function ListingSidebar({
                 productName={listing.name}
               />
             ) : null}
-            {showScopes && website ? (
+            {showScopes && externalUrl ? (
               <ListingOAuthScopesPopoverChip
                 oauthProbe={listing.oauthProbe}
-                storefrontUrl={website}
+                storefrontUrl={externalUrl}
                 devListingId={listing.id}
                 devListingSlug={productSlug}
               />
@@ -312,7 +332,9 @@ function ProvenanceCard({
       <p {...stylex.props(styles.provText)}>
         {isGameOnly
           ? "This listing comes from the developer's record on atmosphere.games, so updates come straight from them."
-          : "This listing is a record in the developer's own repo, so updates come straight from them."}
+          : isCommunityOnlyListing(listing)
+            ? "This listing comes from the developer's own app record, so updates come straight from them."
+            : "This listing is a record in the developer's own repo, so updates come straight from them."}
       </p>
       {uri ? <div {...stylex.props(styles.uri)}>{uri}</div> : null}
     </div>

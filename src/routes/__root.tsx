@@ -18,6 +18,7 @@ import { useLayoutEffect } from "react";
 
 import type { Locale } from "../lib/locale";
 
+import { MetricsTracker } from "../components/MetricsTracker";
 import { primaryColor } from "../design-system/theme/color.stylex";
 import { ink } from "../design-system/theme/colors/paper.stylex";
 import { initI18n } from "../i18n";
@@ -222,6 +223,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         href: "/logo.svg",
       },
       {
+        rel: "apple-touch-icon",
+        href: "/brand/apple-touch-icon.png",
+      },
+      {
         rel: "manifest",
         href: "/manifest.json",
       },
@@ -254,6 +259,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </head>
       <body {...stylex.props(primaryColorTheme)}>
         <PersistOAuthSavedHandle />
+        <MetricsTracker />
         {children}
         <TanStackDevtools
           config={{

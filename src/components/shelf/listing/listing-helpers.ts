@@ -19,6 +19,56 @@ export function getUrlDomain(url: string | null | undefined): string | null {
   }
 }
 
+export type AppStoreKind = "appStore" | "playStore";
+
+/** Which app store a URL points at, if any (Apple App Store or Google Play). */
+export function getAppStoreKind(
+  url: string | null | undefined,
+): AppStoreKind | null {
+  const host = getUrlDomain(url);
+  if (!host) return null;
+  if (host === "apps.apple.com" || host === "itunes.apple.com") {
+    return "appStore";
+  }
+  if (host === "play.google.com") return "playStore";
+  return null;
+}
+
+/** Store kind for a link: its declared type, else a guess from its URL. */
+export function getListingLinkStoreKind(
+  link: ListingLink,
+): AppStoreKind | null {
+  if (link.type === "appStore" || link.type === "playStore") return link.type;
+  return getAppStoreKind(link.url);
+}
+
+export const APP_STORE_LABELS: Record<AppStoreKind, string> = {
+  appStore: "App Store",
+  playStore: "Google Play",
+};
+
+/**
+ * App store pages for the header's download buttons: the primary URL when it is a
+ * store page, then store links, one per store (App Store first), first wins.
+ */
+export function getListingStoreLinks(
+  primaryUrl: string | null | undefined,
+  links: ReadonlyArray<ListingLink>,
+): Array<{ kind: AppStoreKind; url: string }> {
+  const byKind = new Map<AppStoreKind, string>();
+  const primary = primaryUrl?.trim();
+  const primaryKind = getAppStoreKind(primary);
+  if (primary && primaryKind) byKind.set(primaryKind, primary);
+  for (const link of links) {
+    const kind = getListingLinkStoreKind(link);
+    if (kind && !byKind.has(kind)) byKind.set(kind, link.url);
+  }
+  return (["appStore", "playStore"] as const).flatMap((kind) => {
+    const url = byKind.get(kind);
+    return url ? [{ kind, url }] : [];
+  });
+}
+
 /** Ecosystem tool category (`apps/<app>/<category>`), if the listing has one. */
 export function getEcosystemCategorySlug(
   categorySlugs: ReadonlyArray<string>,
@@ -61,6 +111,8 @@ export function getCategoryDisplayLabel(slug: string): string {
 }
 
 const LISTING_LINK_DEFAULT_LABELS: Record<string, string> = {
+  appStore: "App Store",
+  playStore: "Google Play",
   privacy: "Privacy",
   terms: "Terms",
   support: "Support",
@@ -83,6 +135,8 @@ export function getListingLinkLabel(link: ListingLink): string {
     link.type === "other" ? null : LISTING_LINK_DEFAULT_LABELS[link.type];
   if (typed) return typed;
   // Untyped links: guess from the URL rather than showing a row of "Link".
+  const store = getAppStoreKind(link.url);
+  if (store) return LISTING_LINK_DEFAULT_LABELS[store];
   if (/privacy/i.test(link.url)) return "Privacy";
   if (/terms|\btos\b/i.test(link.url)) return "Terms";
   if (/github\.com|tangled\.|gitlab\.|codeberg\./i.test(link.url)) {

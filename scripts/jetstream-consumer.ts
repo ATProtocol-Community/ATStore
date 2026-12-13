@@ -10,6 +10,8 @@
  *   JETSTREAM_CURSOR_FLUSH_SEC=5      (how often the in-memory cursor is persisted)
  *   JETSTREAM_VERBOSE=1             (extra ingest_processed lines for debugging)
  *   JETSTREAM_STATS_INTERVAL_SEC=60 (periodic summary line; set 0 to disable)
+ *   JETSTREAM_STALL_SEC=300         (exit so the platform restarts us if no event finishes processing in this long)
+ *   JETSTREAM_STATEMENT_TIMEOUT_MS=60000 (Postgres statement_timeout for this process)
  *
  * Every time a post is tied to at least one directory listing, an [MATCH] line is logged (not gated on VERBOSE).
  */
@@ -43,6 +45,11 @@ function cursorFlushSec(): number {
   if (!raw) return 5;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) && n > 0 ? n : 5;
+}
+
+function positiveIntEnv(name: string, fallback: number): number {
+  const n = Number.parseInt(process.env[name]?.trim() ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 /**
@@ -234,6 +241,17 @@ async function main() {
     process.exit(1);
   }
 
+  // A query that never returns blocks the one-at-a-time ingest loop forever (this is how the
+  // watcher sat idle from 2026-11-29 to 2026-12-05). Bound every statement for this process.
+  const statementTimeoutMs = positiveIntEnv(
+    "JETSTREAM_STATEMENT_TIMEOUT_MS",
+    60_000,
+  );
+  if (!/[?&]statement_timeout=/.test(process.env.DATABASE_URL)) {
+    const separator = process.env.DATABASE_URL.includes("?") ? "&" : "?";
+    process.env.DATABASE_URL += `${separator}statement_timeout=${statementTimeoutMs}`;
+  }
+
   const { db } = await import("#/db/index.server");
 
   let index = await loadListingMentionIndex(db, true);
@@ -262,6 +280,8 @@ async function main() {
   let reconnectDelayMs = 2000;
   let shouldRun = true;
   const stats = createStats();
+  /** Last time an event finished processing; the firehose never goes quiet for minutes. */
+  let lastProgressAt = Date.now();
 
   /**
    * The cursor advances thousands of times a second, so it is held in memory and
@@ -337,6 +357,7 @@ async function main() {
           linePreview: line.length > 200 ? `${line.slice(0, 200)}…` : line,
         });
       }
+      lastProgressAt = Date.now();
       const cursorToSave = timeUs ?? result?.time_us ?? null;
       if (cursorToSave != null) {
         lastCursor = cursorToSave;
@@ -422,9 +443,33 @@ async function main() {
 
   connect();
 
+  /**
+   * Stall watchdog. If nothing has been processed for a while — a hung query, a socket that
+   * stopped delivering without closing — exit non-zero so Railway's ON_FAILURE policy restarts
+   * the service. Unprocessed events replay from the saved cursor, so nothing is lost as long as
+   * the restart happens within Jetstream's ~1 day replay window.
+   */
+  const stallMs = positiveIntEnv("JETSTREAM_STALL_SEC", 300) * 1000;
+  const watchdog = setInterval(() => {
+    const idleMs = Date.now() - lastProgressAt;
+    if (!shouldRun || idleMs < stallMs) return;
+    shouldRun = false;
+    log("error", "stalled", {
+      idleSec: Math.round(idleMs / 1000),
+      finalStats: { ...stats },
+    });
+    // The cursor only covers processed events; don't let a hung pool block the exit.
+    void Promise.race([
+      flushCursor(),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]).finally(() => process.exit(1));
+  }, 30_000);
+  watchdog.unref?.();
+
   const shutdown = () => {
     if (!shouldRun) return;
     shouldRun = false;
+    clearInterval(watchdog);
     if (statsTimer) clearInterval(statsTimer);
     clearInterval(cursorTimer);
     void flushCursor().finally(() => {

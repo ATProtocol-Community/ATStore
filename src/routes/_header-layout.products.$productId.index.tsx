@@ -8,6 +8,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
+import { useEffect } from "react";
 
 import type {
   DirectoryListingCard,
@@ -53,6 +54,7 @@ import {
   formatAppTagLabel,
   getAppTagLinkOptions,
 } from "../lib/app-tag-metadata";
+import { isCommunityOnlyListing } from "../lib/community-listing";
 import {
   getAppSegmentFromEcosystemRootCategoryId,
   getDirectoryCategoryOption,
@@ -60,6 +62,7 @@ import {
 import { getLegacyDirectoryListingId } from "../lib/directory-listing-slugs";
 import { ATMOSPHERE_GAMES_URL, isGameOnlyListing } from "../lib/game-listing";
 import { getDirectoryListingHeroImageAlt } from "../lib/listing-copy";
+import { listingMetricsFields, trackMetric } from "../lib/metrics";
 import { buildRouteOgMeta } from "../lib/og-meta";
 import { LISTING_HERO_TRANSITION } from "../lib/view-transitions";
 
@@ -300,7 +303,12 @@ function ProductPage() {
   const isGame = listing.listingType === "game";
 
   return (
-    <div {...stylex.props(styles.page)}>
+    <div
+      data-metrics-listing={listing.atUri ?? undefined}
+      data-metrics-product={listing.productAccountDid ?? undefined}
+      {...stylex.props(styles.page)}
+    >
+      <ListingViewMetric listing={listing} productSlug={productSlug} />
       <div {...stylex.props(styles.topRow)}>
         <ListingBreadcrumbs listing={listing} />
         <ProductPageEditActions listing={listing} productSlug={productSlug} />
@@ -310,6 +318,7 @@ function ProductPage() {
         listing={listing}
         productId={productId}
         productSlug={productSlug}
+        webApp={page.webApp ?? null}
       />
 
       {listing.heroImageUrl ? (
@@ -403,6 +412,24 @@ function ProductPage() {
       />
     </div>
   );
+}
+
+function ListingViewMetric({
+  listing,
+  productSlug,
+}: {
+  listing: DirectoryListingDetail;
+  productSlug: string;
+}) {
+  const { atUri, productAccountDid } = listing;
+  useEffect(() => {
+    trackMetric("listing_view", {
+      // Listings without a record have no URI to tell them apart.
+      path: `/products/${productSlug}`,
+      ...listingMetricsFields({ atUri, productAccountDid }),
+    });
+  }, [atUri, productAccountDid, productSlug]);
+  return null;
 }
 
 /** Apps › ecosystem › category, Apps › first tag, or Games. */
@@ -501,9 +528,11 @@ function ProductPageEditActions({
 
   /** Game-only listings mirror the developer's atmosphere.games record; edits happen there. */
   const isGameOnly = isGameOnlyListing(listing);
-  const canEditHere = Boolean(editAccess?.canEdit) && !isGameOnly;
+  const isCommunityOnly = isCommunityOnlyListing(listing);
+  const canEditHere =
+    Boolean(editAccess?.canEdit) && !isGameOnly && !isCommunityOnly;
   /** No edit page for game-only listings, so admins moderate them from here. */
-  const canRejectGame = isAdmin && isGameOnly;
+  const canRejectGame = isAdmin && (isGameOnly || isCommunityOnly);
 
   if (!canRemoveHero && !editAccess?.canEdit && !canRejectGame) {
     return null;
@@ -534,7 +563,16 @@ function ProductPageEditActions({
         </ButtonLink>
       ) : null}
       {canRejectGame ? (
-        <RejectGameDialog listingId={listing.id} listingName={listing.name} />
+        <RejectGameDialog
+          listingId={listing.id}
+          listingName={listing.name}
+          kind={isCommunityOnly ? "community" : "game"}
+        />
+      ) : null}
+      {editAccess?.canEdit && isCommunityOnly ? (
+        <span {...stylex.props(styles.editNote)}>
+          Edit this app where you published its community.lexicon.app record
+        </span>
       ) : null}
       {editAccess?.canEdit && isGameOnly ? (
         <span {...stylex.props(styles.editNote)}>

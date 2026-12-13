@@ -26,6 +26,7 @@ import "dotenv/config";
 import { Tap } from "@atproto/tap";
 import { tryParseGameDefineRecord } from "#/lib/atproto/game-define-record";
 import {
+  listReposByCollection,
   paginateListRecords,
   rkeyFromCollectionAtUri,
 } from "#/lib/atproto/list-records";
@@ -41,33 +42,6 @@ import { normalizeTapUrlForRailway } from "#/lib/atproto/tap-railway-url";
 import type { Database } from "../src/db/index.server";
 
 const LOG = "[games-backfill]";
-
-async function listReposByCollection(
-  relay: string,
-  collection: string,
-): Promise<Array<string>> {
-  const dids: Array<string> = [];
-  let cursor: string | undefined;
-  do {
-    const url = new URL("/xrpc/com.atproto.sync.listReposByCollection", relay);
-    url.searchParams.set("collection", collection);
-    url.searchParams.set("limit", "1000");
-    if (cursor) url.searchParams.set("cursor", cursor);
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(
-        `listReposByCollection ${collection} failed: ${res.status} ${await res.text()}`,
-      );
-    }
-    const data = (await res.json()) as {
-      repos?: Array<{ did: string }>;
-      cursor?: string;
-    };
-    for (const r of data.repos ?? []) dids.push(r.did);
-    cursor = data.repos?.length ? data.cursor : undefined;
-  } while (cursor);
-  return [...new Set(dids)];
-}
 
 async function forEachRecord(
   did: string,

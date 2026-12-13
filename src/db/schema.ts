@@ -10,6 +10,7 @@ import type { StoreListingPageSnapshotPayload } from "#/lib/listing-page-snapsho
 import type { DirectoryOAuthLexiconHubData } from "#/lib/oauth-lexicon-hub.types";
 import type { OAuthAuthProbeReport } from "#/lib/oauth-listing-auth-probe";
 import type { StoreListingOauthDiscoveryDetail } from "#/lib/oauth-listing-oauth-discovery.types";
+import type { WebAppProbeResult } from "#/lib/web-app-manifest";
 
 import { relations, sql } from "drizzle-orm";
 import {
@@ -303,6 +304,23 @@ export const storeListings = pgTable(
       .default(sql`'{}'::text[]`),
     /** Mirror of game-only fields from `games.atmosphere.define` (status, developer, records…). */
     gameDetails: jsonb("game_details").$type<GameDetails>(),
+    /**
+     * The listing's `community.lexicon.app.entry` or `.profile` record, set once its
+     * `fyi.atstore.listing.sidecar` exists. Null while the listing is `listing.detail` only.
+     */
+    communityAtUri: text("community_at_uri"),
+    /**
+     * When the owner deleted the listing's community record. We don't recreate it until they ask
+     * (or publish a newer sidecar).
+     */
+    communityRemovedAt: timestamp("community_removed_at", {
+      withTimezone: true,
+    }),
+    /**
+     * `updatedAt` of the newest record (detail, community or sidecar) applied to this row. Decides
+     * which one wins once `communityAtUri` is set; unused before that.
+     */
+    sourceUpdatedAt: timestamp("source_updated_at", { withTimezone: true }),
     /** Denormalized from `store_listing_reviews` (Tap ingest). */
     reviewCount: integer("review_count").notNull().default(0),
     /** Null when `reviewCount` is 0; else mean of star ratings (1–5). */
@@ -353,6 +371,9 @@ export const storeListings = pgTable(
     ),
     gameDefineAtUriIdx: uniqueIndex("store_listings_game_define_at_uri_idx").on(
       table.gameDefineAtUri,
+    ),
+    communityAtUriIdx: uniqueIndex("store_listings_community_at_uri_idx").on(
+      table.communityAtUri,
     ),
     priorAtUrisIdx: index("store_listings_prior_at_uris_idx").using(
       "gin",
@@ -747,6 +768,40 @@ export const storeListingBlueskyPosts = pgTable(
     ).on(table.storeListingId),
   }),
 );
+
+/**
+ * Whether the app at a listing's `external_url` can be installed from our product page
+ * (has a usable web app manifest). Checked when a listing is ingested and by the OAuth
+ * probe cron; see `lib/listing-web-app-sync.ts`.
+ */
+/**
+ * Community app records whose owner removed them from AT Store. They aren't queued for approval
+ * again; the owner can still submit a listing the normal way.
+ */
+export const communityAppDismissals = pgTable("community_app_dismissals", {
+  atUri: text("at_uri").primaryKey(),
+  repoDid: text("repo_did").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const storeListingWebApps = pgTable("store_listing_web_apps", {
+  storeListingId: uuid("store_listing_id")
+    .primaryKey()
+    .references(() => storeListings.id, { onDelete: "cascade" }),
+  /** The `external_url` this result is for; stale once the listing's URL changes. */
+  probedUrl: text("probed_url").notNull(),
+  status: text("status").$type<WebAppProbeResult["status"]>().notNull(),
+  /** Why it isn't installable, or what went wrong. */
+  reason: text("reason"),
+  manifestUrl: text("manifest_url"),
+  /** Set only when the manifest has no `id` of its own. */
+  manifestId: text("manifest_id"),
+  probedAt: timestamp("probed_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
 
 /**
  * Periodic OAuth / auth-metadata probe keyed by storefront `external_url` (see

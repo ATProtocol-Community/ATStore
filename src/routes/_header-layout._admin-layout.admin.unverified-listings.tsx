@@ -35,6 +35,7 @@ import {
 } from "../design-system/typography";
 import { Text } from "../design-system/typography/text";
 import { adminApi } from "../integrations/tanstack-query/api-admin.functions";
+import { isCommunityOnlyListing } from "../lib/community-listing";
 
 export const Route = createFileRoute(
   "/_header-layout/_admin-layout/admin/unverified-listings",
@@ -150,7 +151,9 @@ function ListingReviewCard({
   const [missingReason, setMissingReason] = useState(false);
   const reason = rejectDraft[row.id]?.trim() ?? "";
   /** Mirrors the server check in `setListingVerification`. */
-  const missingHero = !row.heroImageUrl && row.listingType !== "game";
+  const isCommunityOnly = isCommunityOnlyListing(row);
+  const missingHero =
+    !row.heroImageUrl && row.listingType !== "game" && !isCommunityOnly;
 
   return (
     <Card style={styles.card} size="lg">
@@ -216,6 +219,11 @@ function ListingReviewCard({
                   {row.listingType === "game" ? (
                     <Badge size="sm" variant="primary">
                       Game · atmosphere.games
+                    </Badge>
+                  ) : null}
+                  {isCommunityOnly ? (
+                    <Badge size="sm" variant="primary">
+                      Community app record
                     </Badge>
                   ) : null}
                 </Flex>

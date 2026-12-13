@@ -25,11 +25,14 @@ import {
   normalizeListingLinks,
   normalizeListingTeam,
 } from "#/lib/atproto/listing-record";
+import { priorAtUrisKeepingCommunityUri } from "#/lib/atproto/listing-subject";
 import { COLLECTION, GAMES_NSID } from "#/lib/atproto/nsids";
 import { resolveAtprotoPdsBaseUrl } from "#/lib/atproto/resolve-atproto-pds";
 import { linkListingToGameDefine } from "#/lib/atproto/tap-game-sync";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
+import { isCommunityOnlyListing } from "#/lib/community-listing";
 import { refreshListingPageSnapshot } from "#/lib/listing-page-snapshot";
+import { syncListingWebApp } from "#/lib/listing-web-app-sync";
 import { pruneReplacedProductAccountMentions } from "#/lib/trending/prune-replaced-product-account-mentions";
 import { and, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -315,6 +318,13 @@ export function parseListingDetailRecord(
   return r.ok ? r.record : null;
 }
 
+/** A record's own `updatedAt`, never in the future so a bad clock can't block later edits. */
+export function recordTimestamp(value: unknown): Date {
+  const now = new Date();
+  const parsed = typeof value === "string" ? new Date(value) : now;
+  return Number.isNaN(parsed.getTime()) || parsed > now ? now : parsed;
+}
+
 function atUriFor(did: string, rkey: string) {
   return `at://${did}/${COLLECTION.listingDetail}/${rkey}`;
 }
@@ -527,6 +537,8 @@ export async function upsertDirectoryListingFromTap(input: {
       verificationStatus: schema.storeListings.verificationStatus,
       atUri: schema.storeListings.atUri,
       gameDefineAtUri: schema.storeListings.gameDefineAtUri,
+      communityAtUri: schema.storeListings.communityAtUri,
+      sourceUpdatedAt: schema.storeListings.sourceUpdatedAt,
     })
     .from(schema.storeListings)
     .where(eq(schema.storeListings.slug, record.slug))
@@ -550,6 +562,24 @@ export async function upsertDirectoryListingFromTap(input: {
   }
 
   /**
+   * Once a listing has community records, they and `listing.detail` both describe it. Whichever was
+   * updated last wins, so a replay of an older detail must not undo a newer community edit.
+   */
+  const recordUpdatedAt = recordTimestamp(record.updatedAt);
+  if (
+    existingRow?.communityAtUri &&
+    existingRow.repoDid === did &&
+    existingRow.rkey === rkey &&
+    existingRow.sourceUpdatedAt &&
+    recordUpdatedAt < existingRow.sourceUpdatedAt
+  ) {
+    console.log(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — a newer community record is already applied`,
+    );
+    return;
+  }
+
+  /**
    * Game-only rows (backed by `games.atmosphere.define`) share the slug namespace. A listing.detail
    * may only take one over when it is from a trusted publisher or explicitly declares that game —
    * otherwise any record reusing the slug would hijack the game's page, reviews, and favorites.
@@ -562,6 +592,21 @@ export async function upsertDirectoryListingFromTap(input: {
   ) {
     console.warn(
       `[tap-ingest] skip listing ${atUri} slug=${record.slug} — slug belongs to game ${existingRow.gameDefineAtUri}`,
+    );
+    return;
+  }
+  /**
+   * The same goes for apps listed from another account's community.lexicon.app record: only that
+   * account (or a trusted publisher) may turn it into a listing.detail listing.
+   */
+  if (
+    existingRow &&
+    isCommunityOnlyListing(existingRow) &&
+    existingRow.repoDid !== did &&
+    !trustedPublisher
+  ) {
+    console.warn(
+      `[tap-ingest] skip listing ${atUri} slug=${record.slug} — slug belongs to community app ${existingRow.atUri}`,
     );
     return;
   }
@@ -653,6 +698,7 @@ export async function upsertDirectoryListingFromTap(input: {
         productAccountHandle,
         migratedFromAtUri,
         claimPendingForDid: claimPendingForDidNext,
+        sourceUpdatedAt: recordUpdatedAt,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -679,6 +725,17 @@ export async function upsertDirectoryListingFromTap(input: {
           productAccountHandle,
           migratedFromAtUri,
           claimPendingForDid: claimPendingForDidNext,
+          sourceUpdatedAt: recordUpdatedAt,
+          /** The listing moved to another repo, so its community records didn't come with it. */
+          ...(existingRow && existingRow.repoDid !== did
+            ? {
+                priorAtUris: priorAtUrisKeepingCommunityUri(
+                  schema.storeListings,
+                ),
+                communityAtUri: null,
+                communityRemovedAt: null,
+              }
+            : {}),
           updatedAt: now,
         },
       });
@@ -747,6 +804,21 @@ export async function upsertDirectoryListingFromTap(input: {
     }
   }
 
+  if (saved?.id && verificationStatus !== "rejected") {
+    try {
+      await syncListingWebApp(
+        db,
+        { id: saved.id, externalUrl: record.externalUrl ?? null },
+        { onlyIfUrlChanged: true },
+      );
+    } catch (webAppError) {
+      console.warn(
+        `[tap-ingest] web app check failed slug=${record.slug} id=${saved.id}`,
+        webAppError,
+      );
+    }
+  }
+
   if (saved?.id) {
     try {
       await refreshListingPageSnapshot(db, saved.id);
@@ -763,7 +835,7 @@ export async function upsertDirectoryListingFromTap(input: {
  * Detect a Postgres `unique_violation` (SQLSTATE 23505) on `store_listings_source_url_idx`.
  * Drizzle wraps driver errors in `DrizzleQueryError`, so the Postgres error lives on `.cause`.
  */
-function isSourceUrlUniqueViolation(err: unknown): boolean {
+export function isSourceUrlUniqueViolation(err: unknown): boolean {
   const seen = new Set<unknown>();
   let cur: unknown = err;
   while (cur && typeof cur === "object" && !seen.has(cur)) {

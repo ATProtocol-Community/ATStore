@@ -410,6 +410,32 @@ export async function putListingReviewRecord(
 }
 
 /**
+ * Current value of any record, or null when it doesn't exist. Other failures throw: callers use
+ * this to choose between creating and updating, and must not mistake an outage for "not there".
+ */
+export async function getRepoRecord(
+  client: Client,
+  repo: string,
+  collection: string,
+  rkey: string,
+): Promise<{ value: Record<string, unknown>; cid: string | undefined } | null> {
+  const res = await client.get("com.atproto.repo.getRecord", {
+    params: lexGetRecordParams({ repo, collection, rkey }),
+  });
+  if (res.ok) {
+    return {
+      value: res.data.value as Record<string, unknown>,
+      cid: res.data.cid,
+    };
+  }
+  // Some PDSes report a missing record as a generic 400/404 instead of `RecordNotFound`.
+  if (res.status === 400 || res.status === 404) return null;
+  throw new Error(
+    `getRecord ${collection}/${rkey} failed: ${res.status} ${res.data?.error ?? ""}`,
+  );
+}
+
+/**
  * Fetch the current `fyi.atstore.listing.detail` value (with intact blob refs) so callers can
  * reuse blobs on text-only edits instead of re-downloading + re-uploading them. Returns null when
  * the record doesn't exist or the PDS rejects the lookup.

@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   PencilLine,
   Plus,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -333,7 +334,13 @@ function ManageListingsPage() {
   const { data: listings } = useSuspenseQuery(
     directoryListingApi.getMyProductListingsQueryOptions(),
   );
+  const { data: session } = useSuspenseQuery(user.getSessionQueryOptions);
   const secondaryButton = useButtonStyles({ variant: "secondary", size: "sm" });
+  const primaryButton = useButtonStyles({ variant: "primary", size: "md" });
+
+  const did = session?.user.did;
+  const canUpgrade =
+    did && listings.some((listing) => listing.canUpgradeToCommunity);
 
   const { live: liveListings, pendingOrRejected: pendingListings } = useMemo(
     () => splitListingsByVerification(listings),
@@ -372,6 +379,26 @@ function ManageListingsPage() {
     },
   });
 
+  const communityAuthUrl = `/api/auth/atproto/authorize?${new URLSearchParams({
+    handle: did ?? "",
+    redirect: "/products/manage",
+  }).toString()}`;
+
+  const restoreCommunityMutation = useMutation({
+    mutationFn: (listingId: string) =>
+      directoryListingApi.restoreCommunityRecords({ data: { listingId } }),
+    onSuccess: async ({ needsSignIn }) => {
+      if (needsSignIn) {
+        globalThis.location.assign(communityAuthUrl);
+        return;
+      }
+      await queryClient.invalidateQueries({
+        queryKey:
+          directoryListingApi.getMyProductListingsQueryOptions().queryKey,
+      });
+    },
+  });
+
   type MyListingRow = (typeof listings)[number];
 
   function renderActionsMenu(listing: MyListingRow) {
@@ -402,18 +429,20 @@ function ManageListingsPage() {
             View listing
           </MenuItem>
         ) : null}
-        <MenuItem
-          prefix={<PencilLine size={16} aria-hidden />}
-          onPress={() => {
-            void navigate({
-              to: "/products/$productId/edit",
-              params: { productId: listing.slug },
-              search: { from: "manage" },
-            });
-          }}
-        >
-          Edit
-        </MenuItem>
+        {listing.editableHere ? (
+          <MenuItem
+            prefix={<PencilLine size={16} aria-hidden />}
+            onPress={() => {
+              void navigate({
+                to: "/products/$productId/edit",
+                params: { productId: listing.slug },
+                search: { from: "manage" },
+              });
+            }}
+          >
+            Edit
+          </MenuItem>
+        ) : null}
         {listing.canTransfer ? (
           <MenuItem
             prefix={<ArrowRightLeft size={16} aria-hidden />}
@@ -426,6 +455,16 @@ function ManageListingsPage() {
               : "Transfer ownership"}
           </MenuItem>
         ) : null}
+        {listing.canRestoreCommunity ? (
+          <MenuItem
+            prefix={<Sparkles size={16} aria-hidden />}
+            onPress={() => {
+              restoreCommunityMutation.mutate(listing.id);
+            }}
+          >
+            Publish for other directories
+          </MenuItem>
+        ) : null}
         <MenuSeparator />
         <MenuItem
           variant="destructive"
@@ -434,9 +473,30 @@ function ManageListingsPage() {
             setListingPendingDelete(listing);
           }}
         >
-          Delete
+          {listing.listedFromCommunityRecord
+            ? "Remove from AT Store"
+            : "Delete"}
         </MenuItem>
       </Menu>
+    );
+  }
+
+  function renderRestoreError(listing: MyListingRow) {
+    const { isError, error, variables } = restoreCommunityMutation;
+    if (!isError || variables !== listing.id) return null;
+    return (
+      <div role="alert" {...stylex.props(styles.transferNote)}>
+        {error.message}
+      </div>
+    );
+  }
+
+  function renderSourceNote(listing: MyListingRow) {
+    if (!listing.listedFromCommunityRecord) return null;
+    return (
+      <div {...stylex.props(styles.transferNote)}>
+        Edit this app where you published its community.lexicon.app record
+      </div>
     );
   }
 
@@ -452,6 +512,7 @@ function ManageListingsPage() {
   }
 
   function renderEditButton(listing: MyListingRow) {
+    if (!listing.editableHere) return null;
     return (
       <AriaRouterLink
         to="/products/$productId/edit"
@@ -482,6 +543,8 @@ function ManageListingsPage() {
             <div {...stylex.props(styles.tagline)}>{listing.tagline}</div>
           ) : null}
           {renderTransferNote(listing)}
+          {renderSourceNote(listing)}
+          {renderRestoreError(listing)}
           <div {...stylex.props(styles.mobileStatusLive)}>
             <StatusPill status={listing.verificationStatus} />
           </div>
@@ -533,6 +596,8 @@ function ManageListingsPage() {
         <div {...stylex.props(styles.nameCell)}>
           <div {...stylex.props(styles.nameText)}>{listing.name}</div>
           {renderTransferNote(listing)}
+          {renderSourceNote(listing)}
+          {renderRestoreError(listing)}
           <div {...stylex.props(styles.mobileStatus)}>
             <StatusPill status={listing.verificationStatus} />
           </div>
@@ -585,6 +650,31 @@ function ManageListingsPage() {
             </ButtonLink>
           }
         />
+
+        {canUpgrade ? (
+          <ShelfSection flush>
+            <div {...stylex.props(styles.callout)}>
+              <Sparkles
+                size={22}
+                aria-hidden
+                {...stylex.props(styles.calloutIcon)}
+              />
+              <div {...stylex.props(styles.calloutBody)}>
+                <div {...stylex.props(styles.calloutTitle)}>
+                  Make your listings readable by other app directories
+                </div>
+                <p {...stylex.props(styles.calloutText)}>
+                  Upgrade to the Lexicon Community app format. Just sign in
+                  again and allow it. Your reviews, favorites, and links stay
+                  the same.
+                </p>
+              </div>
+              <a href={communityAuthUrl} {...stylex.props(primaryButton)}>
+                Upgrade
+              </a>
+            </div>
+          </ShelfSection>
+        ) : null}
 
         {listings.length === 0 ? (
           <ShelfSection flush>
@@ -686,11 +776,25 @@ function ManageListingsPage() {
           />
         }
       >
-        <AlertDialogHeader>Delete listing?</AlertDialogHeader>
-        <AlertDialogDescription>
-          Permanently delete &ldquo;{listingPendingDelete?.name ?? ""}&rdquo;
-          from your PDS and the directory mirror. This cannot be undone.
-        </AlertDialogDescription>
+        {listingPendingDelete?.listedFromCommunityRecord ? (
+          <>
+            <AlertDialogHeader>Remove from AT Store?</AlertDialogHeader>
+            <AlertDialogDescription>
+              &ldquo;{listingPendingDelete.name}&rdquo; is removed from AT Store
+              and won&apos;t be added again. Your community.lexicon.app record
+              stays on your PDS, so other directories still list it.
+            </AlertDialogDescription>
+          </>
+        ) : (
+          <>
+            <AlertDialogHeader>Delete listing?</AlertDialogHeader>
+            <AlertDialogDescription>
+              Permanently delete &ldquo;{listingPendingDelete?.name ?? ""}
+              &rdquo; from your PDS and the directory mirror. This cannot be
+              undone.
+            </AlertDialogDescription>
+          </>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancelButton />
           <AlertDialogActionButton
@@ -707,7 +811,9 @@ function ManageListingsPage() {
               deleteMutation.mutate(listingPendingDelete.id);
             }}
           >
-            Delete listing
+            {listingPendingDelete?.listedFromCommunityRecord
+              ? "Remove"
+              : "Delete listing"}
           </AlertDialogActionButton>
         </AlertDialogFooter>
       </AlertDialog>
