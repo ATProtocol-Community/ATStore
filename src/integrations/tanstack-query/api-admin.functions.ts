@@ -166,6 +166,7 @@ const getAdminDashboard = createServerFn({ method: "GET" })
       monthlyClaimRows,
       recentListingsRaw,
       reviewPreviewRows,
+      openReportRow,
     ] = await Promise.all([
       /**
        * Fresh "Unverified queue": never been rejected before. Resubmissions are
@@ -343,6 +344,10 @@ const getAdminDashboard = createServerFn({ method: "GET" })
         .innerJoin(listings, eq(reviews.storeListingId, listings.id))
         .orderBy(desc(reviews.reviewCreatedAt))
         .limit(ADMIN_OVERVIEW_REVIEWS_PREVIEW),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(schema.contentReports)
+        .where(eq(schema.contentReports.status, "open")),
     ]);
 
     const newByMonth = new Map(
@@ -457,6 +462,7 @@ const getAdminDashboard = createServerFn({ method: "GET" })
       claimsOverTime,
       recentListingsPreview,
       recentReviewsPreview,
+      openReportCount: openReportRow[0]?.count ?? 0,
     };
   });
 
@@ -726,6 +732,7 @@ const getRecentReviews = createServerFn({ method: "GET" })
         listingSlug: listings.slug,
         listingIconUrl: listings.iconUrl,
         replyCount: reviews.replyCount,
+        hiddenAt: reviews.hiddenAt,
       })
       .from(reviews)
       .innerJoin(listings, eq(reviews.storeListingId, listings.id))
@@ -816,6 +823,7 @@ const getRecentReviews = createServerFn({ method: "GET" })
       return {
         ...row,
         reviewCreatedAt: row.reviewCreatedAt.toISOString(),
+        hiddenAt: row.hiddenAt?.toISOString() ?? null,
         listingIconUrl: httpsListingImageUrlOrNull(row.listingIconUrl),
         authorDisplayName: displayName,
         authorAvatarUrl: avatarUrl,

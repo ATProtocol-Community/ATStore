@@ -3052,7 +3052,7 @@ async function loadActivity(context: {
         count: count(),
       })
       .from(r)
-      .where(inWindow(r.reviewCreatedAt))
+      .where(and(inWindow(r.reviewCreatedAt), isNull(r.hiddenAt)))
       .groupBy(r.storeListingId, day(r.reviewCreatedAt)),
     context.db
       .select({
@@ -3818,7 +3818,13 @@ const getUserProfileReviewsPageData = createServerFn({ method: "GET" })
         })
         .from(rev)
         .innerJoin(list, eq(rev.storeListingId, list.id))
-        .where(and(eq(rev.authorDid, did), listingPublicWhere(list)))
+        .where(
+          and(
+            eq(rev.authorDid, did),
+            isNull(rev.hiddenAt),
+            listingPublicWhere(list),
+          ),
+        )
         .orderBy(desc(rev.reviewCreatedAt)),
       context.db
         .select({ recordJson: germDec.recordJson })
@@ -4378,7 +4384,13 @@ const getDirectoryListingReviewReplies = createServerFn({ method: "GET" })
       .select({ reviewId: rev.id })
       .from(rev)
       .innerJoin(list, eq(rev.storeListingId, list.id))
-      .where(and(eq(rev.id, data.reviewId), listingPublicWhere(list)))
+      .where(
+        and(
+          eq(rev.id, data.reviewId),
+          isNull(rev.hiddenAt),
+          listingPublicWhere(list),
+        ),
+      )
       .limit(1);
 
     if (!ctxRow) {
@@ -4466,7 +4478,13 @@ const createDirectoryListingReviewReply = createServerFn({ method: "POST" })
       })
       .from(revTable)
       .innerJoin(listTable, eq(revTable.storeListingId, listTable.id))
-      .where(and(eq(revTable.id, data.reviewId), listingPublicWhere(listTable)))
+      .where(
+        and(
+          eq(revTable.id, data.reviewId),
+          isNull(revTable.hiddenAt),
+          listingPublicWhere(listTable),
+        ),
+      )
       .limit(1);
 
     if (!row) {
@@ -8237,7 +8255,7 @@ async function loadDirectoryListingReviewsForContext(
       replyCount: rev.replyCount,
     })
     .from(rev)
-    .where(eq(rev.storeListingId, listing.id))
+    .where(and(eq(rev.storeListingId, listing.id), isNull(rev.hiddenAt)))
     .orderBy(desc(rev.reviewCreatedAt));
 
   const rows =

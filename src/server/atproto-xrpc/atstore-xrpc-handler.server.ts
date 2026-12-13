@@ -22,7 +22,7 @@ import {
   validateBrowseSearch,
 } from "#/lib/browse-listings";
 import { getAtprotoSessionForRequest } from "#/middleware/auth";
-import { desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 const LEGACY_DETAIL_SQL = {
   rawCategoryHint: sql<string | null>`null::text`.as("rawCategoryHint"),
@@ -436,7 +436,7 @@ async function handleListReviews(url: URL, request: Request) {
       replyCount: rev.replyCount,
     })
     .from(rev)
-    .where(eq(rev.storeListingId, listing.id))
+    .where(and(eq(rev.storeListingId, listing.id), isNull(rev.hiddenAt)))
     .orderBy(desc(rev.reviewCreatedAt))
     .offset(start)
     .limit(limit + 1);

@@ -5,7 +5,7 @@ import { storeListingBelongsTo } from "#/lib/atproto/listing-subject";
 import { fetchBlueskyHandleForDid } from "#/lib/bluesky-public-profile";
 import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
 import { getAtprotoSessionForRequest } from "#/middleware/auth";
-import { and, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { dbMiddleware } from "./db-middleware";
@@ -96,6 +96,7 @@ const getProductNotifications = createServerFn({ method: "GET" })
             eq(list.verificationStatus, "verified"),
             storeListingBelongsTo(list, session.did),
             ne(rev.authorDid, session.did),
+            isNull(rev.hiddenAt),
           ),
         )
         .orderBy(desc(rev.reviewCreatedAt))

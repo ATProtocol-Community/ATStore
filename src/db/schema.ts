@@ -1043,6 +1043,13 @@ export const storeListingReviews = pgTable(
     authorAvatarUrl: text("author_avatar_url"),
     /** Mirrors count of mirrored `fyi.atstore.listing.reviewReply` rows (recomputed on ingest). */
     replyCount: integer("reply_count").default(0).notNull(),
+    /**
+     * Set when an admin hides the review after a report. Hidden reviews stay mirrored (Tap
+     * upserts don't touch these columns) but are left out of every public read and of the
+     * listing's rating aggregates.
+     */
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+    hiddenByDid: text("hidden_by_did"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -1243,6 +1250,55 @@ export const listingClaims = pgTable(
   }),
 );
 
+/**
+ * A signed-in user flagging a listing or a review for admins. App-side only — reports aren't
+ * written to anyone's repo. `reviewId` is set for review reports; listing reports leave it null.
+ */
+export const contentReports = pgTable(
+  "content_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** `listing` | `review` */
+    subjectType: text("subject_type").notNull(),
+    storeListingId: uuid("store_listing_id")
+      .notNull()
+      .references(() => storeListings.id, { onDelete: "cascade" }),
+    reviewId: uuid("review_id").references(() => storeListingReviews.id, {
+      onDelete: "cascade",
+    }),
+    reporterDid: text("reporter_did").notNull(),
+    /** One of `REPORT_REASONS` in `lib/content-reports.ts`. */
+    reason: text("reason").notNull(),
+    details: text("details").notNull().default(""),
+    /** `open` | `actioned` | `dismissed` */
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedByDid: text("resolved_by_did"),
+  },
+  (table) => ({
+    statusCreatedIdx: index("content_reports_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    listingIdx: index("content_reports_store_listing_id_idx").on(
+      table.storeListingId,
+    ),
+    reviewIdx: index("content_reports_review_id_idx").on(table.reviewId),
+    /** One open report per person per subject; re-reporting updates it. */
+    openListingReportUnique: uniqueIndex("content_reports_open_listing_uidx")
+      .on(table.storeListingId, table.reporterDid)
+      .where(
+        sql`${table.status} = 'open' and ${table.subjectType} = 'listing'`,
+      ),
+    openReviewReportUnique: uniqueIndex("content_reports_open_review_uidx")
+      .on(table.reviewId, table.reporterDid)
+      .where(sql`${table.status} = 'open' and ${table.subjectType} = 'review'`),
+  }),
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type AuthUser = typeof user.$inferSelect;
@@ -1275,6 +1331,8 @@ export type NewJetstreamConsumerState =
 export type StoreListingMention = typeof storeListingMentions.$inferSelect;
 export type NewStoreListingMention = typeof storeListingMentions.$inferInsert;
 export type ListingClaim = typeof listingClaims.$inferSelect;
+export type ContentReport = typeof contentReports.$inferSelect;
+export type NewContentReport = typeof contentReports.$inferInsert;
 export type NewListingClaim = typeof listingClaims.$inferInsert;
 export type StoreListingProductAccountCandidate =
   typeof storeListingProductAccountCandidates.$inferSelect;
