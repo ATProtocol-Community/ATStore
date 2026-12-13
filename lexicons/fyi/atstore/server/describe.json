@@ -27,6 +27,16 @@
               "type": "string",
               "maxLength": 256
             },
+            "did": {
+              "type": "string",
+              "format": "did",
+              "description": "Service DID. Use it as the aud of service-auth tokens, or with serviceId as the atproto-proxy target (did#atstore_appview)."
+            },
+            "serviceId": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Fragment of the service entry in the DID document (#atstore_appview)."
+            },
             "publicReads": { "type": "boolean" },
             "reviewsWrittenOnAuthorRepo": {
               "type": "boolean",
@@ -35,8 +45,14 @@
             "defaultListingLimit": { "type": "integer" },
             "maxListingLimit": { "type": "integer" },
             "maxReviewLimit": { "type": "integer" },
+            "maxNotificationLimit": { "type": "integer" },
             "methods": {
               "type": "array",
+              "items": { "type": "string", "maxLength": 512 }
+            },
+            "authenticatedMethods": {
+              "type": "array",
+              "description": "Methods that act for an account and need service auth.",
               "items": { "type": "string", "maxLength": 512 }
             }
           }

@@ -29,6 +29,31 @@ export const lexicons = [
   },
   {
     lexicon: 1,
+    id: "fyi.atstore.authNotifications",
+    description:
+      "OAuth permission bundle for third-party apps that read a user's AT Store notifications through service auth.",
+    defs: {
+      main: {
+        type: "permission-set",
+        title: "Read AT Store notifications",
+        detail: "See your AT Store notifications and mark them read",
+        permissions: [
+          {
+            type: "permission",
+            resource: "rpc",
+            lxm: [
+              "fyi.atstore.notifications.list",
+              "fyi.atstore.notifications.getUnreadCount",
+              "fyi.atstore.notifications.markRead",
+            ],
+            inheritAud: true,
+          },
+        ],
+      },
+    },
+  },
+  {
+    lexicon: 1,
     id: "fyi.atstore.authThirdPartyReviews",
     description:
       "OAuth permission bundle for third-party apps that publish AT Store profile self plus listing reviews on the user's repo; reads use public directory XRPC.",
@@ -1050,6 +1075,272 @@ export const lexicons = [
   },
   {
     lexicon: 1,
+    id: "fyi.atstore.notifications.getUnreadCount",
+    defs: {
+      main: {
+        type: "query",
+        description:
+          "Count the authenticated account's notifications created after seenAt (capped at 100). Requires service auth.",
+        parameters: {
+          type: "params",
+          properties: {},
+        },
+        output: {
+          encoding: "application/json",
+          schema: {
+            type: "object",
+            required: ["count"],
+            properties: {
+              count: {
+                type: "integer",
+                minimum: 0,
+                maximum: 100,
+              },
+              seenAt: {
+                type: "string",
+                format: "datetime",
+              },
+            },
+          },
+        },
+        errors: [
+          {
+            name: "AuthenticationRequired",
+          },
+        ],
+      },
+    },
+  },
+  {
+    lexicon: 1,
+    id: "fyi.atstore.notifications.list",
+    defs: {
+      main: {
+        type: "query",
+        description:
+          "List the authenticated account's AT Store notifications, newest first: reviews, favorites and review replies on listings they own, replies to their reviews, listing verification and rejection, and claim decisions. Requires service auth (proxy through the PDS with atproto-proxy, or send a com.atproto.server.getServiceAuth token with lxm set to this method).",
+        parameters: {
+          type: "params",
+          properties: {
+            limit: {
+              type: "integer",
+              minimum: 1,
+              maximum: 100,
+              default: 50,
+            },
+            cursor: {
+              type: "string",
+              maxLength: 512,
+            },
+          },
+        },
+        output: {
+          encoding: "application/json",
+          schema: {
+            type: "object",
+            required: ["notifications"],
+            properties: {
+              cursor: {
+                type: "string",
+                maxLength: 512,
+              },
+              notifications: {
+                type: "array",
+                items: {
+                  type: "ref",
+                  ref: "#notification",
+                },
+              },
+              seenAt: {
+                type: "string",
+                format: "datetime",
+                description:
+                  "When the account last marked notifications read. Absent if never.",
+              },
+            },
+          },
+        },
+        errors: [
+          {
+            name: "AuthenticationRequired",
+          },
+          {
+            name: "InvalidCursor",
+          },
+        ],
+      },
+      notification: {
+        type: "object",
+        required: ["id", "reason", "createdAt", "isRead", "listing", "author"],
+        properties: {
+          id: {
+            type: "string",
+            maxLength: 128,
+            description: "Stable identifier, unique across reasons.",
+          },
+          reason: {
+            type: "string",
+            maxLength: 128,
+            description:
+              "What happened. listing_review_reply_owner: a reply on a review of your listing. listing_review_reply_reviewer: a reply on your review. listing_review_reply_dual: both.",
+            knownValues: [
+              "listing_reviewed",
+              "listing_liked",
+              "listing_review_reply_owner",
+              "listing_review_reply_reviewer",
+              "listing_review_reply_dual",
+              "listing_verified",
+              "listing_rejected",
+              "claim_approved",
+              "claim_rejected",
+            ],
+          },
+          createdAt: {
+            type: "string",
+            format: "datetime",
+          },
+          isRead: {
+            type: "boolean",
+            description: "True when createdAt is at or before seenAt.",
+          },
+          listing: {
+            type: "ref",
+            ref: "#listingRef",
+          },
+          author: {
+            type: "ref",
+            ref: "#actorRef",
+            description:
+              "Who caused the notification: the reviewer, favoriter or replier; the moderator for verification and rejection; the account itself for claim decisions.",
+          },
+          recordUri: {
+            type: "string",
+            format: "at-uri",
+            description: "The review, favorite or review reply record.",
+          },
+          reviewUri: {
+            type: "string",
+            format: "at-uri",
+            description: "For review replies: the review that was replied to.",
+          },
+          rating: {
+            type: "integer",
+            minimum: 1,
+            maximum: 5,
+            description: "For reviews: the star rating.",
+          },
+          text: {
+            type: "string",
+            maxLength: 8000,
+            description: "Review text, reply excerpt, or rejection reason.",
+          },
+        },
+      },
+      listingRef: {
+        type: "object",
+        required: ["id", "name"],
+        properties: {
+          uri: {
+            type: "string",
+            format: "at-uri",
+            description:
+              "Listing record AT URI; pass to fyi.atstore.directory.getListing.",
+          },
+          id: {
+            type: "string",
+            maxLength: 64,
+          },
+          name: {
+            type: "string",
+            maxLength: 640,
+          },
+          slug: {
+            type: "string",
+            maxLength: 256,
+          },
+          iconUrl: {
+            type: "string",
+            format: "uri",
+          },
+          webUrl: {
+            type: "string",
+            format: "uri",
+            description: "The listing's page on the AT Store website.",
+          },
+        },
+      },
+      actorRef: {
+        type: "object",
+        required: ["did"],
+        properties: {
+          did: {
+            type: "string",
+            format: "did",
+          },
+          handle: {
+            type: "string",
+            format: "handle",
+          },
+          displayName: {
+            type: "string",
+            maxLength: 640,
+          },
+          avatarUrl: {
+            type: "string",
+            format: "uri",
+          },
+        },
+      },
+    },
+  },
+  {
+    lexicon: 1,
+    id: "fyi.atstore.notifications.markRead",
+    defs: {
+      main: {
+        type: "procedure",
+        description:
+          "Mark notifications created at or before seenAt as read for the authenticated account. Read state is shared with the AT Store website and other clients. Requires service auth.",
+        input: {
+          encoding: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              seenAt: {
+                type: "string",
+                format: "datetime",
+                description:
+                  "Defaults to now. Times in the future are clamped to now. Usually the createdAt of the newest notification shown.",
+              },
+            },
+          },
+        },
+        output: {
+          encoding: "application/json",
+          schema: {
+            type: "object",
+            required: ["seenAt"],
+            properties: {
+              seenAt: {
+                type: "string",
+                format: "datetime",
+              },
+            },
+          },
+        },
+        errors: [
+          {
+            name: "AuthenticationRequired",
+          },
+          {
+            name: "InvalidRequest",
+          },
+        ],
+      },
+    },
+  },
+  {
+    lexicon: 1,
     id: "fyi.atstore.profile",
     defs: {
       main: {
@@ -1240,6 +1531,18 @@ export const lexicons = [
                 type: "string",
                 maxLength: 256,
               },
+              did: {
+                type: "string",
+                format: "did",
+                description:
+                  "Service DID. Use it as the aud of service-auth tokens, or with serviceId as the atproto-proxy target (did#atstore_appview).",
+              },
+              serviceId: {
+                type: "string",
+                maxLength: 64,
+                description:
+                  "Fragment of the service entry in the DID document (#atstore_appview).",
+              },
               publicReads: {
                 type: "boolean",
               },
@@ -1257,8 +1560,20 @@ export const lexicons = [
               maxReviewLimit: {
                 type: "integer",
               },
+              maxNotificationLimit: {
+                type: "integer",
+              },
               methods: {
                 type: "array",
+                items: {
+                  type: "string",
+                  maxLength: 512,
+                },
+              },
+              authenticatedMethods: {
+                type: "array",
+                description:
+                  "Methods that act for an account and need service auth.",
                 items: {
                   type: "string",
                   maxLength: 512,

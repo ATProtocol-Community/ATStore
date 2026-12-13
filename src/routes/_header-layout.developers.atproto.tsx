@@ -23,8 +23,9 @@ const DEFAULT_ORIGIN = "https://atstore.fyi";
 
 const METHOD_ROWS: ReadonlyArray<{
   nsid: string;
-  method: "GET";
+  method: "GET" | "POST";
   summary: ReactNode;
+  auth?: boolean;
 }> = [
   {
     nsid: ATSTORE_XRPC_METHOD.serverDescribe,
@@ -65,6 +66,34 @@ const METHOD_ROWS: ReadonlyArray<{
       <>
         Reviews for a listing (<Mono>uri</Mono> listing.detail or
         community.lexicon.app AT URI, paginated); mirrored Tap index.
+      </>
+    ),
+  },
+  {
+    nsid: ATSTORE_XRPC_METHOD.notificationsList,
+    method: "GET",
+    auth: true,
+    summary: (
+      <>
+        The account&apos;s notifications, newest first, with read state (
+        <DocLink href="#notifications">details below</DocLink>).
+      </>
+    ),
+  },
+  {
+    nsid: ATSTORE_XRPC_METHOD.notificationsGetUnreadCount,
+    method: "GET",
+    auth: true,
+    summary: "Number of notifications since the account last marked them read.",
+  },
+  {
+    nsid: ATSTORE_XRPC_METHOD.notificationsMarkRead,
+    method: "POST",
+    auth: true,
+    summary: (
+      <>
+        Mark notifications read up to <Mono>seenAt</Mono>. Shared with the
+        website and other clients.
       </>
     ),
   },
@@ -116,8 +145,38 @@ const TOC = [
   { id: "base-url", label: "Base URL" },
   { id: "methods", label: "Methods" },
   { id: "search-listings", label: "searchListings" },
+  { id: "notifications", label: "Notifications" },
   { id: "listing-reviews", label: "Writing reviews" },
 ] as const;
+
+const SERVICE_PROXY = "did:web:atstore.fyi#atstore_appview";
+
+const SAMPLE_NOTIFICATIONS = JSON.stringify(
+  {
+    notifications: [
+      {
+        id: "review:…",
+        reason: "listing_reviewed",
+        createdAt: "2026-12-12T18:04:00.000Z",
+        isRead: false,
+        listing: {
+          uri: `at://did:plc:…/${NSID.listingDetail}/…`,
+          id: "…",
+          name: "Mu",
+          webUrl: "https://atstore.fyi/products/mu",
+        },
+        author: { did: "did:plc:…", handle: "alice.bsky.social" },
+        recordUri: `at://did:plc:…/${NSID.listingReview}/…`,
+        rating: 5,
+        text: "Use it every day.",
+      },
+    ],
+    cursor: "…",
+    seenAt: "2026-12-10T09:00:00.000Z",
+  },
+  null,
+  2,
+);
 
 const SAMPLE_RESPONSE = JSON.stringify(
   {
@@ -284,6 +343,16 @@ const styles = stylex.create({
     fontWeight: fontWeight.semibold,
     lineHeight: 1,
   },
+  verbPost: {
+    backgroundColor:
+      "light-dark(rgba(28, 78, 245, 0.12), rgba(123, 151, 255, 0.18))",
+    color: "light-dark(#1c4ef5, #7b97ff)",
+  },
+  authTag: {
+    color: uiColor.text1,
+    fontFamily: fontFamily.sans,
+    fontSize: 12,
+  },
   values: {
     color: uiColor.text1,
     fontFamily: fontFamily.mono,
@@ -332,7 +401,7 @@ export const Route = createFileRoute("/_header-layout/developers/atproto")({
     buildRouteOgMeta({
       title: "AT Protocol API | at-store",
       description:
-        "Public AT Store directory XRPC endpoints and listing-review integration.",
+        "AT Store XRPC endpoints: directory reads, notifications, and listing-review integration.",
     }),
   component: DevelopersAtprotoPage,
 });
@@ -381,7 +450,8 @@ function DevelopersAtprotoPage() {
           title="at-store on the AT Protocol"
           description={
             <>
-              Public GET endpoints under <Mono>/xrpc/&lt;nsid&gt;</Mono>.
+              XRPC endpoints under <Mono>/xrpc/&lt;nsid&gt;</Mono>: public
+              directory reads, plus notifications for signed-in accounts.
               Lexicons live in <Mono>lexicons/fyi/atstore/</Mono>.
             </>
           }
@@ -422,8 +492,18 @@ function DevelopersAtprotoPage() {
                     )}
                   >
                     <span {...stylex.props(styles.nsidCell)}>
-                      <span {...stylex.props(styles.verb)}>{row.method}</span>
+                      <span
+                        {...stylex.props(
+                          styles.verb,
+                          row.method === "POST" && styles.verbPost,
+                        )}
+                      >
+                        {row.method}
+                      </span>
                       {row.nsid}
+                      {row.auth ? (
+                        <span {...stylex.props(styles.authTag)}>auth</span>
+                      ) : null}
                     </span>
                   </td>
                   <td {...stylex.props(styles.td, styles.stackCell)}>
@@ -503,6 +583,42 @@ function DevelopersAtprotoPage() {
           {SAMPLE_RESPONSE}
         </CodeBlock>
 
+        <h2 id="notifications" {...stylex.props(styles.h2)}>
+          Notifications
+        </h2>
+        <p {...stylex.props(styles.p)}>
+          The notification methods act for one account, so they need{" "}
+          <DocLink href="https://atproto.com/specs/xrpc#inter-service-authentication-jwt">
+            service auth
+          </DocLink>
+          . The simplest way is to call them through the user&apos;s PDS with
+          the header <Mono>atproto-proxy: {SERVICE_PROXY}</Mono>; the PDS signs
+          the request for you. You can also get a token from{" "}
+          <Mono>com.atproto.server.getServiceAuth</Mono> (<Mono>aud</Mono>{" "}
+          <Mono>did:web:atstore.fyi</Mono>, <Mono>lxm</Mono> the method NSID)
+          and send it to <Mono>{origin}/xrpc/</Mono> as{" "}
+          <Mono>Authorization: Bearer</Mono>.
+        </p>
+        <p {...stylex.props(styles.p)}>
+          You get the same items as the bell on the website: reviews, favorites
+          and review replies on listings the account owns, replies to its
+          reviews, listing verification and rejection, and claim decisions. Page
+          with <Mono>cursor</Mono>. Read state is shared, so calling{" "}
+          <Mono>{ATSTORE_XRPC_METHOD.notificationsMarkRead}</Mono> with the
+          newest <Mono>createdAt</Mono> you showed clears the badge everywhere.
+        </p>
+        <CodeBlock
+          label="Example notifications request"
+          comment="Through the user's PDS, with the auth your client already sends it"
+        >
+          {`curl "$PDS/xrpc/${ATSTORE_XRPC_METHOD.notificationsList}?limit=20" \\
+  -H "Authorization: Bearer $ACCESS_TOKEN" \\
+  -H "atproto-proxy: ${SERVICE_PROXY}"`}
+        </CodeBlock>
+        <CodeBlock label="Example notifications response">
+          {SAMPLE_NOTIFICATIONS}
+        </CodeBlock>
+
         <h2 id="listing-reviews" {...stylex.props(styles.h2)}>
           Writing reviews
         </h2>
@@ -544,7 +660,14 @@ function DevelopersAtprotoPage() {
               <DocLink href="https://atproto.com/specs/permission">
                 permissions
               </DocLink>
-              ).
+              ). <Mono>{NSID.authNotifications}</Mono> grants the{" "}
+              <Mono>rpc</Mono> permission for the notification methods; request
+              it as{" "}
+              <Mono>
+                include:{NSID.authNotifications}?aud=
+                {SERVICE_PROXY.replace("#", "%23")}
+              </Mono>
+              .
             </p>
           </div>
         </aside>

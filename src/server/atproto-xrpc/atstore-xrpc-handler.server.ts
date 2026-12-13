@@ -3,6 +3,7 @@ import type {
   ListingLink,
   ListingTeamMember,
 } from "#/lib/atproto/listing-record";
+import type { ProductNotification } from "#/lib/notifications/product-notifications";
 
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
@@ -10,6 +11,7 @@ import { directoryListingXrpcHelpers } from "#/integrations/tanstack-query/api-d
 import { parseAtUriParts } from "#/lib/atproto/at-uri";
 import { storeListingMatchesSubject } from "#/lib/atproto/listing-subject";
 import {
+  ATSTORE_AUTHENTICATED_XRPC_METHODS,
   ATSTORE_XRPC_METHOD,
   COMMUNITY_APP_NSID,
   GAMES_NSID,
@@ -21,8 +23,26 @@ import {
   joinList,
   validateBrowseSearch,
 } from "#/lib/browse-listings";
+import { getDirectoryListingHref } from "#/lib/directory-listing-slugs";
+import {
+  decodeNotificationCursor,
+  encodeNotificationCursor,
+  getNotificationsSeenAt,
+  isNotificationRead,
+  loadProductNotifications,
+  setNotificationsSeenAt,
+} from "#/lib/notifications/product-notifications";
 import { getAtprotoSessionForRequest } from "#/middleware/auth";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+
+import {
+  ATSTORE_SERVICE_ID,
+  ServiceAuthError,
+  bearerTokenFromRequest,
+  getAtstoreServiceDid,
+  getAtstoreServiceEndpoint,
+  verifyServiceJwt,
+} from "./service-auth.server";
 
 const LEGACY_DETAIL_SQL = {
   rawCategoryHint: sql<string | null>`null::text`.as("rawCategoryHint"),
@@ -121,14 +141,22 @@ async function handleDescribe() {
   const methods = (
     Object.values(ATSTORE_XRPC_METHOD) as Array<string>
   ).toSorted((a, b) => a.localeCompare(b));
+  const serviceDid = getAtstoreServiceDid();
   return xrpcJson({
     service: "at-store-directory",
+    ...(serviceDid
+      ? { did: serviceDid, serviceId: `#${ATSTORE_SERVICE_ID}` }
+      : {}),
     publicReads: true,
     reviewsWrittenOnAuthorRepo: true,
     defaultListingLimit: 24,
     maxListingLimit: 100,
     maxReviewLimit: 100,
+    maxNotificationLimit: 100,
     methods,
+    authenticatedMethods: ATSTORE_AUTHENTICATED_XRPC_METHODS.toSorted((a, b) =>
+      a.localeCompare(b),
+    ),
   });
 }
 
@@ -554,6 +582,171 @@ async function handleListReviews(url: URL, request: Request) {
   });
 }
 
+/**
+ * The account an authenticated method acts for. A `Bearer` service-auth JWT (sent by the PDS when
+ * proxying, or minted with `com.atproto.server.getServiceAuth`) is checked first. Same-site GETs
+ * from the web app may use the browser session cookie instead; writes never do, since the cookie
+ * would make them forgeable cross-site.
+ */
+async function requireViewerDid(
+  request: Request,
+  lxm: string,
+): Promise<string> {
+  const token = bearerTokenFromRequest(request);
+  if (token) {
+    const serviceDid = getAtstoreServiceDid();
+    if (!serviceDid) {
+      throw new Error("ATPROTO_BASE_URL is required for service auth");
+    }
+    return verifyServiceJwt(token, { serviceDid, lxm });
+  }
+  if (request.method === "GET") {
+    const session = await getAtprotoSessionForRequest(request);
+    if (session?.did) return session.did;
+  }
+  throw new ServiceAuthError(
+    "AuthenticationRequired",
+    "Send a service-auth JWT: proxy through the user's PDS with atproto-proxy, or use com.atproto.server.getServiceAuth.",
+  );
+}
+
+function notificationXrpcView(
+  item: ProductNotification,
+  seenAt: Date | null,
+  origin: string | null,
+) {
+  const listingPath = getDirectoryListingHref({
+    slug: item.listingSlug,
+    name: item.listingName,
+  });
+  return {
+    id: item.id,
+    reason: item.type,
+    createdAt: item.createdAt,
+    isRead: isNotificationRead(item, seenAt),
+    listing: {
+      ...(item.listingUri ? { uri: item.listingUri } : {}),
+      id: item.listingId,
+      name: item.listingName,
+      ...(item.listingSlug ? { slug: item.listingSlug } : {}),
+      ...(item.listingIconUrl ? { iconUrl: item.listingIconUrl } : {}),
+      ...(origin ? { webUrl: `${origin}${listingPath}` } : {}),
+    },
+    author: {
+      did: item.actorDid,
+      ...(item.actorHandle ? { handle: item.actorHandle } : {}),
+      ...(item.actorDisplayName ? { displayName: item.actorDisplayName } : {}),
+      ...(item.actorAvatarUrl ? { avatarUrl: item.actorAvatarUrl } : {}),
+    },
+    ...(item.recordUri ? { recordUri: item.recordUri } : {}),
+    ...(item.reviewUri ? { reviewUri: item.reviewUri } : {}),
+    ...(item.reviewRating == null ? {} : { rating: item.reviewRating }),
+    ...(item.reviewText ? { text: item.reviewText } : {}),
+  };
+}
+
+async function handleListNotifications(url: URL, request: Request) {
+  const did = await requireViewerDid(
+    request,
+    ATSTORE_XRPC_METHOD.notificationsList,
+  );
+
+  const limitParam = Number(url.searchParams.get("limit") ?? "50");
+  const limit = Number.isFinite(limitParam)
+    ? Math.min(100, Math.max(1, Math.floor(limitParam)))
+    : 50;
+  const cursorParam = url.searchParams.get("cursor");
+  const cursor = decodeNotificationCursor(cursorParam);
+  if (cursorParam?.trim() && !cursor) {
+    return xrpcErr(400, "InvalidCursor");
+  }
+
+  const [page, seenAt] = await Promise.all([
+    loadProductNotifications({ db, schema, did, limit, cursor }),
+    getNotificationsSeenAt({ db, schema, did }),
+  ]);
+  const origin = getAtstoreServiceEndpoint();
+
+  return xrpcJson({
+    notifications: page.notifications.map((item) =>
+      notificationXrpcView(item, seenAt, origin),
+    ),
+    ...(page.cursor ? { cursor: encodeNotificationCursor(page.cursor) } : {}),
+    ...(seenAt ? { seenAt: seenAt.toISOString() } : {}),
+  });
+}
+
+const MAX_UNREAD_COUNT = 100;
+
+async function handleGetUnreadCount(request: Request) {
+  const did = await requireViewerDid(
+    request,
+    ATSTORE_XRPC_METHOD.notificationsGetUnreadCount,
+  );
+  const seenAt = await getNotificationsSeenAt({ db, schema, did });
+  const page = await loadProductNotifications({
+    db,
+    schema,
+    did,
+    limit: MAX_UNREAD_COUNT,
+    ...(seenAt ? { since: seenAt } : {}),
+  });
+  return xrpcJson({
+    count: page.notifications.length,
+    ...(seenAt ? { seenAt: seenAt.toISOString() } : {}),
+  });
+}
+
+async function handleMarkRead(request: Request) {
+  const did = await requireViewerDid(
+    request,
+    ATSTORE_XRPC_METHOD.notificationsMarkRead,
+  );
+
+  let body: unknown = {};
+  const raw = await request.text();
+  if (raw.trim()) {
+    const contentType = request.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return xrpcErr(400, "InvalidRequest", "Body must be application/json.");
+    }
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return xrpcErr(400, "InvalidRequest", "Body is not valid JSON.");
+    }
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return xrpcErr(400, "InvalidRequest", "Body must be a JSON object.");
+  }
+
+  const seenAtRaw = (body as { seenAt?: unknown }).seenAt;
+  let seenAt = new Date();
+  if (seenAtRaw !== undefined) {
+    const ms =
+      typeof seenAtRaw === "string" ? Date.parse(seenAtRaw) : Number.NaN;
+    if (!Number.isFinite(ms)) {
+      return xrpcErr(400, "InvalidRequest", "seenAt must be a datetime.");
+    }
+    seenAt = new Date(ms);
+  }
+
+  const stored = await setNotificationsSeenAt({
+    db,
+    schema,
+    did,
+    seenAt,
+    newUser: async () => {
+      const profile = await fetchBlueskyPublicProfileFields(did);
+      return {
+        name: profile?.displayName?.trim() || profile?.handle?.trim() || did,
+        image: profile?.avatarUrl ?? null,
+      };
+    },
+  });
+  return xrpcJson({ seenAt: stored.toISOString() });
+}
+
 export async function handleAtstoreXrpc(
   request: Request,
   nsid: string,
@@ -563,8 +756,9 @@ export async function handleAtstoreXrpc(
       status: 204,
       headers: {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "Content-Type, Authorization, atproto-proxy, atproto-accept-labelers",
         "Access-Control-Max-Age": "86400",
       },
     });
@@ -609,11 +803,35 @@ export async function handleAtstoreXrpc(
         return handleListReviews(url, request);
       }
 
+      case ATSTORE_XRPC_METHOD.notificationsList: {
+        if (request.method !== "GET") {
+          return xrpcErr(405, "MethodNotAllowed");
+        }
+        return await handleListNotifications(url, request);
+      }
+
+      case ATSTORE_XRPC_METHOD.notificationsGetUnreadCount: {
+        if (request.method !== "GET") {
+          return xrpcErr(405, "MethodNotAllowed");
+        }
+        return await handleGetUnreadCount(request);
+      }
+
+      case ATSTORE_XRPC_METHOD.notificationsMarkRead: {
+        if (request.method !== "POST") {
+          return xrpcErr(405, "MethodNotAllowed");
+        }
+        return await handleMarkRead(request);
+      }
+
       default: {
         return xrpcErr(404, "MethodNotFound");
       }
     }
   } catch (error) {
+    if (error instanceof ServiceAuthError) {
+      return xrpcErr(error.status, error.error, error.message);
+    }
     console.error("atstore xrpc handler error", error);
     return xrpcErr(500, "InternalError");
   }
