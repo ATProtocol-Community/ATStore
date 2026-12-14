@@ -23,7 +23,12 @@ import * as schema from "../../db/schema";
 import { clientMetadataScope } from "./community-scope";
 
 const OAUTH_STORE_PREFIX = "atproto-oauth";
-const OAUTH_STATE_TTL_MS = 15 * 60_000;
+/**
+ * How long a started sign-in stays valid on our side. Generous on purpose: some PDSes
+ * send a sign-in code by email, and those emails can take 20+ minutes to arrive. The state
+ * is single-use and bound to PKCE + DPoP, so a longer window costs nothing in safety.
+ */
+const OAUTH_STATE_TTL_MS = 60 * 60_000;
 const OAUTH_SESSION_TTL_MS = 180 * 24 * 60 * 60_000;
 
 type OAuthStoreKind = "session" | "state";

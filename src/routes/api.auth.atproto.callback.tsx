@@ -1,4 +1,5 @@
 import { Client } from "@atcute/client";
+import { OAuthCallbackError } from "@atcute/oauth-node-client";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
@@ -17,6 +18,16 @@ import {
 } from "#/lib/product-claim-eligibility";
 import { sanitizeAuthRedirectTarget } from "#/utils/auth-redirect";
 import { and, eq } from "drizzle-orm";
+
+/** Maps a callback failure to the `error` the login page explains to the person. */
+function loginErrorCode(error: unknown): string {
+  if (error instanceof OAuthCallbackError) {
+    // We no longer have the sign-in they started: it expired or was already used.
+    if (error.errorDescription === "unknown state") return "oauth_expired";
+    if (error.error === "access_denied") return "oauth_denied";
+  }
+  return "oauth_failed";
+}
 
 export const Route = createFileRoute("/api/auth/atproto/callback")({
   server: {
@@ -195,7 +206,7 @@ export const Route = createFileRoute("/api/auth/atproto/callback")({
         } catch (error) {
           console.error("Atproto OAuth callback error:", error);
           throw redirect({
-            href: "/login?error=oauth_failed",
+            href: `/login?error=${loginErrorCode(error)}`,
           });
         }
       },
