@@ -41,6 +41,13 @@ const searchSchema = z.object({
   error: z.string().optional(),
 });
 
+const LOGIN_ERROR_MESSAGES: Record<string, string> = {
+  oauth_failed: "Sign-in failed. Try again.",
+  oauth_expired:
+    "That sign-in took too long and expired. Start again, and if your provider emails you a code, use the newest one.",
+  oauth_denied: "Sign-in was cancelled. Try again when you're ready.",
+};
+
 const styles = stylex.create({
   page: {
     paddingBlock: { default: 32, [breakpoints.md]: 48 },
@@ -350,9 +357,9 @@ function AuthPage() {
               Use your Atmosphere account, the same one you use for Bluesky.
             </p>
 
-            {error === "oauth_failed" ? (
+            {error && LOGIN_ERROR_MESSAGES[error] ? (
               <p role="alert" {...stylex.props(styles.error)}>
-                Sign-in failed. Try again.
+                {LOGIN_ERROR_MESSAGES[error]}
               </p>
             ) : null}
 
