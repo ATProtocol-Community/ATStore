@@ -6,7 +6,11 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { auth } from "#/integrations/tanstack-query/api-auth.functions";
 import { buildRouteOgMeta } from "#/lib/og-meta";
 import { unauthMiddleware } from "#/middleware/auth";
-import { getSavedHandles, saveHandle } from "#/utils/saved-handles";
+import {
+  getSavedHandles,
+  saveHandle,
+  savedAccountLinks,
+} from "#/utils/saved-handles";
 import { ChevronRight, Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -45,6 +49,8 @@ const LOGIN_ERROR_MESSAGES: Record<string, string> = {
   oauth_failed: "Sign-in failed. Try again.",
   oauth_expired:
     "That sign-in took too long and expired. Start again, and if your provider emails you a code, use the newest one.",
+  handle_unresolved:
+    "We couldn't find an account with that handle. If you've changed your handle, enter your new one.",
   oauth_denied: "Sign-in was cancelled. Try again when you're ready.",
 };
 
@@ -256,19 +262,23 @@ export const Route = createFileRoute("/login")({
     const savedHandles = await context.queryClient.ensureQueryData(
       auth.getSavedHandlesQueryOptions,
     );
-    return {
-      savedHandles,
-      redirects: await Promise.all(
-        savedHandles.map((h) =>
-          auth.authorize({
-            data: {
-              handle: h.handle,
-              redirect: (location.search as Record<string, string>)["redirect"],
-            },
-          }),
-        ),
+    const signIns = await Promise.all(
+      savedHandles.map(
+        async (h) =>
+          [
+            h.handle,
+            await auth.authorize({
+              data: {
+                handle: h.handle,
+                redirect: (location.search as Record<string, string>)[
+                  "redirect"
+                ],
+              },
+            }),
+          ] as const,
       ),
-    };
+    );
+    return { savedHandles, signIns: Object.fromEntries(signIns) };
   },
   component: AuthPage,
   head: () =>
@@ -287,8 +297,7 @@ function AuthPage() {
     avatar: avatarParam,
     error,
   } = Route.useSearch();
-  const { savedHandles: initialSavedHandles, redirects } =
-    Route.useLoaderData();
+  const { savedHandles: initialSavedHandles, signIns } = Route.useLoaderData();
   const navigate = useNavigate();
 
   const [handle, setHandle] = useState("");
@@ -337,7 +346,7 @@ function AuthPage() {
   });
 
   const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const hasSavedHandles = savedHandles.length > 0;
+  const savedAccounts = savedAccountLinks(savedHandles, signIns, redirectTo);
 
   return (
     <HeaderLayout.Root>
@@ -363,13 +372,13 @@ function AuthPage() {
               </p>
             ) : null}
 
-            {hasSavedHandles ? (
+            {savedAccounts.length > 0 ? (
               <>
                 <div {...stylex.props(styles.savedList)}>
-                  {savedHandles.map((saved, index) => (
+                  {savedAccounts.map((saved) => (
                     <AriaLink
                       key={saved.handle}
-                      href={redirects[index]?.authorizationUrl ?? "#"}
+                      href={saved.href}
                       aria-label={`Log in as @${saved.handle}`}
                       {...stylex.props(styles.saved)}
                     >

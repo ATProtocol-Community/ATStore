@@ -8,6 +8,34 @@ export interface SavedHandle {
   lastUsed: number;
 }
 
+/** What starting a sign-in gives back: where to send the person, or why it couldn't start. */
+export type SignInStart =
+  | { authorizationUrl: string }
+  | { error: "handle_unresolved" | "oauth_failed" };
+
+/**
+ * The saved accounts to offer on the login page, with where each one goes. Handles that don't
+ * resolve are left out: the person has usually changed handle since, and signs in with the new
+ * one. Any other failure may pass, so those stay and start the sign-in again when chosen.
+ */
+export function savedAccountLinks(
+  savedHandles: Array<SavedHandle>,
+  signIns: Record<string, SignInStart>,
+  redirectTo?: string,
+): Array<SavedHandle & { href: string }> {
+  return savedHandles.flatMap((saved) => {
+    const signIn = signIns[saved.handle];
+    if (signIn && "authorizationUrl" in signIn) {
+      return [{ ...saved, href: signIn.authorizationUrl }];
+    }
+    if (signIn?.error === "handle_unresolved") return [];
+
+    const params = new URLSearchParams({ handle: saved.handle });
+    if (redirectTo) params.set("redirect", redirectTo);
+    return [{ ...saved, href: `/api/auth/atproto/authorize?${params}` }];
+  });
+}
+
 /** Keep cookie under ~4KB browser limits when many avatars are CDN URLs */
 const SAVED_HANDLE_AVATAR_MAX_CHARS = 900;
 

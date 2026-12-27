@@ -25,6 +25,13 @@ export const Route = createFileRoute("/api/auth/atproto/authorize")({
       },
     });
 
+    if ("error" in result) {
+      throw redirect({
+        to: "/login",
+        search: { error: result.error, redirect: search.redirect },
+      });
+    }
+
     throw redirect({
       href: result.authorizationUrl,
     });

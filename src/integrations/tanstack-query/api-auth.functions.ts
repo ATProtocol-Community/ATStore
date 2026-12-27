@@ -1,6 +1,8 @@
 import type { ActorIdentifier } from "@atcute/lexicons";
+import type { SignInStart } from "#/utils/saved-handles";
 
 import { isDid } from "@atcute/lexicons/syntax";
+import { OAuthResolverError } from "@atcute/oauth-node-client";
 import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
@@ -68,9 +70,13 @@ async function shouldRequestCommunityScopes(
   }
 }
 
+/**
+ * Starts a sign-in. Failures come back as a value rather than a throw: the login page starts one
+ * for every saved account, and one that no longer works must not take the whole page down.
+ */
 const authorize = createServerFn({ method: "GET" })
   .inputValidator(authorizeInputSchema)
-  .handler(async ({ data }) => {
+  .handler(async ({ data }): Promise<SignInStart> => {
     const request = getRequest();
     const handle = data.handle.replace(/^@/, "").trim() as ActorIdentifier;
     const redirectTarget = sanitizeAuthRedirectTarget(
@@ -84,21 +90,29 @@ const authorize = createServerFn({ method: "GET" })
       redirectTarget,
     );
 
-    const { url } = await atprotoOAuth.authorize({
-      target: {
-        type: "account",
-        identifier: handle,
-      },
-      ...(declaredScope && !withCommunity
-        ? { scope: withoutCommunityScopes(declaredScope) }
-        : {}),
-      state: {
-        redirect: redirectTarget,
-        handle,
-      },
-    });
+    try {
+      const { url } = await atprotoOAuth.authorize({
+        target: {
+          type: "account",
+          identifier: handle,
+        },
+        ...(declaredScope && !withCommunity
+          ? { scope: withoutCommunityScopes(declaredScope) }
+          : {}),
+        state: {
+          redirect: redirectTarget,
+          handle,
+        },
+      });
 
-    return { authorizationUrl: url.toString() };
+      return { authorizationUrl: url.toString() };
+    } catch (error) {
+      console.warn("Could not start sign-in:", error);
+      const unresolved =
+        error instanceof OAuthResolverError &&
+        error.message.startsWith("failed to resolve identity");
+      return { error: unresolved ? "handle_unresolved" : "oauth_failed" };
+    }
   });
 
 const singupInputSchema = z.object({
