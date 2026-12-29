@@ -5,6 +5,7 @@ import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
 import { loadAppleEmojiAsset } from "#/lib/og-emoji.server";
+import { getOgFonts } from "#/lib/og-fonts.server";
 import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
@@ -15,10 +16,6 @@ import satori from "satori";
 
 const OG_WIDTH = OG_IMAGE_WIDTH;
 const OG_HEIGHT = OG_IMAGE_HEIGHT;
-const INTER_REGULAR_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.woff";
-const INTER_BOLD_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.woff";
 
 /** Neutral surface — avoids brand blue so previews read clearly as “review” cards. */
 const BG = "#fafafa";
@@ -61,29 +58,6 @@ const EXCERPT_APPROX_CHARS_PER_LINE = Math.max(
   16,
   Math.floor(EXCERPT_BODY_INNER_WIDTH_PX / (EXCERPT_FONT_SIZE_PX * 0.52)),
 );
-
-type FontPair = { regular: ArrayBuffer; bold: ArrayBuffer };
-let fontPromise: Promise<FontPair> | null = null;
-
-async function fetchArrayBuffer(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Could not load asset (${response.status}) from ${url}`);
-  }
-
-  return response.arrayBuffer();
-}
-
-async function getFonts() {
-  if (!fontPromise) {
-    fontPromise = Promise.all([
-      fetchArrayBuffer(INTER_REGULAR_URL),
-      fetchArrayBuffer(INTER_BOLD_URL),
-    ]).then(([regular, bold]) => ({ regular, bold }));
-  }
-
-  return fontPromise;
-}
 
 /** Collapse whitespace only — emoji and other characters pass through for Apple-emoji rendering. */
 function normalizeOgText(value: string) {
@@ -419,7 +393,7 @@ export const Route = createFileRoute("/og/review")({
 
           const ratingText = ratingFractionLabel(row.rating);
 
-          const { regular, bold } = await getFonts();
+          const fonts = await getOgFonts("inter");
 
           const svg = await satori(
             <div
@@ -716,10 +690,7 @@ export const Route = createFileRoute("/og/review")({
             {
               width: OG_WIDTH,
               height: OG_HEIGHT,
-              fonts: [
-                { name: "Inter", data: regular, weight: 400, style: "normal" },
-                { name: "Inter", data: bold, weight: 700, style: "normal" },
-              ],
+              fonts,
               loadAdditionalAsset: loadAppleEmojiAsset as NonNullable<
                 SatoriOptions["loadAdditionalAsset"]
               >,

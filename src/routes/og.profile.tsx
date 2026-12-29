@@ -7,6 +7,7 @@ import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
 import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
 import { AtStoreMark } from "#/lib/og-brand-mark";
 import { loadAppleEmojiAsset } from "#/lib/og-emoji.server";
+import { getOgFonts } from "#/lib/og-fonts.server";
 import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
@@ -17,10 +18,6 @@ import satori from "satori";
 
 const OG_WIDTH = OG_IMAGE_WIDTH;
 const OG_HEIGHT = OG_IMAGE_HEIGHT;
-const INTER_REGULAR_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.woff";
-const INTER_BOLD_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.woff";
 
 const BG = "#ffffff";
 const BORDER = "#e4e4e7";
@@ -51,29 +48,6 @@ const FAVORITE_CARDS_LIMIT = 8;
 const FAVORITE_ICON_DISPLAY_PX = 116;
 const FAVORITE_ICON_GAP_PX = 18;
 const FAVORITE_ICON_RADIUS = "26px";
-
-type FontPair = { regular: ArrayBuffer; bold: ArrayBuffer };
-let fontPromise: Promise<FontPair> | null = null;
-
-async function fetchArrayBuffer(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Could not load asset (${response.status}) from ${url}`);
-  }
-
-  return response.arrayBuffer();
-}
-
-async function getFonts() {
-  if (!fontPromise) {
-    fontPromise = Promise.all([
-      fetchArrayBuffer(INTER_REGULAR_URL),
-      fetchArrayBuffer(INTER_BOLD_URL),
-    ]).then(([regular, bold]) => ({ regular, bold }));
-  }
-
-  return fontPromise;
-}
 
 function isPlausiblePublicDid(value: string) {
   const s = value.trim();
@@ -282,7 +256,7 @@ export const Route = createFileRoute("/og/profile")({
           const avatarImgSrc =
             avatarPreloaded ?? ogRemoteImgSrc(profile?.avatarUrl ?? null);
 
-          const { regular, bold } = await getFonts();
+          const fonts = await getOgFonts("inter");
 
           const titleText = truncate(primaryLine, 36);
           const handleText = secondaryLine ? truncate(secondaryLine, 48) : null;
@@ -543,10 +517,7 @@ export const Route = createFileRoute("/og/profile")({
             {
               width: OG_WIDTH,
               height: OG_HEIGHT,
-              fonts: [
-                { name: "Inter", data: regular, weight: 400, style: "normal" },
-                { name: "Inter", data: bold, weight: 700, style: "normal" },
-              ],
+              fonts,
               loadAdditionalAsset: loadAppleEmojiAsset as NonNullable<
                 SatoriOptions["loadAdditionalAsset"]
               >,

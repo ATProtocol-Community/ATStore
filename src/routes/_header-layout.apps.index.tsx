@@ -132,7 +132,6 @@ export const Route = createFileRoute("/_header-layout/apps/")({
         ogImage: buildAppTagOgImageUrl({
           tag: tagPreset.tag,
           label,
-          kind: "App Tag",
           count: tagPreset.count,
         }),
       };

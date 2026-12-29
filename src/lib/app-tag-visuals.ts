@@ -1,21 +1,12 @@
 /**
- * Shared "what does this app tag look like?" data — accent palette + emoji glyph.
- *
- * Two consumers care:
- *   - `AppTagCard` (browser, stylex) reads these to pick a `softXxxSurface` style + the emoji
- *     glyphs that scatter behind the card title.
- *   - The OG image renderer (`/og/tag`, server-side via Satori) reads them to mirror the same
- *     visual treatment in social previews. Satori can't evaluate stylex `light-dark()` tokens,
- *     so it pairs these with the concrete-hex table in `og-tag-card-style.ts`.
- *
- * Keep this module free of stylex/UI imports so it can be used in server-only code paths
- * (Satori OG generation) without bundling the design system.
+ * Shared "what does this app tag look like?" data: accent palette + emoji glyph. `AppTagCard`
+ * reads these to pick a `softXxxSurface` style and the emoji that scatter behind the title.
  */
 
 /**
  * Intentionally broader than `DirectoryListingCard["accent"]` (which is locked to 4 brand-level
- * category accents). App tags are a finer cut — one accent per tag so the `/apps/tags` grid and
- * matching OG cards read as a colorful taxonomy rather than four repeating colors.
+ * category accents). App tags are a finer cut — one accent per tag so the `/apps/tags` grid
+ * reads as a colorful taxonomy rather than four repeating colors.
  */
 export type AppTagAccent =
   | "amber"

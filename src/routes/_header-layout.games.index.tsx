@@ -79,7 +79,6 @@ export const Route = createFileRoute("/_header-layout/games/")({
       ogImage: buildAppTagOgImageUrl({
         tag: GAMES_APP_TAG_SLUG,
         label: "Games",
-        kind: "Games",
         count: games.length,
       }),
     };

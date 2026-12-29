@@ -1,7 +1,10 @@
 import type { SatoriOptions } from "satori";
 
 import { createFileRoute } from "@tanstack/react-router";
+import appWall from "#/assets/og-app-wall.jpg?inline";
 import { loadAppleEmojiAsset } from "#/lib/og-emoji.server";
+import { getOgFonts } from "#/lib/og-fonts.server";
+import { OgAccent, OgWallCard, OgWallFade } from "#/lib/og-wall-card";
 import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
@@ -9,60 +12,30 @@ import {
 } from "#/lib/render-og.server";
 import satori from "satori";
 
-const OG_WIDTH = OG_IMAGE_WIDTH;
-const OG_HEIGHT = OG_IMAGE_HEIGHT;
-const INTER_REGULAR_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.woff";
-const INTER_BOLD_URL =
-  "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.woff";
+/** `og-app-wall.jpg` is cropped from the hero on at-store's own listing; it fills the height. */
+const WALL_WIDTH = 615;
 
-/**
- * Brand surface for the "general store page" OG card. Pulled from the design system's blue
- * tokens (`border1`/`border2`/`solid1`) so the gradient matches `AppTagCard` blue surface and
- * sits next to tag/category OG cards as the same visual family.
- */
-const BRAND_GRADIENT_START = "#8ec8f6";
-const BRAND_GRADIENT_END = "#0090ff";
-const BRAND_BORDER = "#acd8fc";
-const BRAND_INK = "#0c2452";
-
-type FontPair = { regular: ArrayBuffer; bold: ArrayBuffer };
-let fontPromise: Promise<FontPair> | null = null;
-
-async function fetchArrayBuffer(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Could not load asset (${response.status}) from ${url}`);
-  }
-
-  return response.arrayBuffer();
-}
-
-async function getFonts() {
-  if (!fontPromise) {
-    fontPromise = Promise.all([
-      fetchArrayBuffer(INTER_REGULAR_URL),
-      fetchArrayBuffer(INTER_BOLD_URL),
-    ]).then(([regular, bold]) => ({ regular, bold }));
-  }
-
-  return fontPromise;
-}
+const HOME_DESCRIPTION =
+  "Hundreds of apps and games for the Atmosphere, all working with the one account you already have.";
 
 function getQueryText(
   searchParams: URLSearchParams,
   key: string,
-  fallback: string,
   maxLength: number,
 ) {
-  const value = searchParams.get(key)?.trim();
-  if (!value) {
-    return fallback;
-  }
-
+  const value = searchParams.get(key)?.trim() ?? "";
   return value.length > maxLength
     ? `${value.slice(0, maxLength - 1).trimEnd()}…`
     : value;
+}
+
+/**
+ * Page titles end in "| at-store", which the wordmark already says. Returns null for the
+ * homepage ("at-store | …") and for a missing title, which get the store's own headline.
+ */
+function getPageTitle(title: string) {
+  const page = title.replace(/\s*\|\s*at-?store$/i, "").trim();
+  return !page || /^at-?store(\s*\||$)/i.test(page) ? null : page;
 }
 
 export const Route = createFileRoute("/og/")({
@@ -70,135 +43,58 @@ export const Route = createFileRoute("/og/")({
     handlers: {
       GET: async ({ request }) => {
         try {
-          const url = new URL(request.url);
-          const title = getQueryText(url.searchParams, "title", "ATStore", 90);
-          const description = getQueryText(
-            url.searchParams,
-            "description",
-            "Discover apps and tools across the Atmosphere ecosystem.",
-            220,
-          );
-          /**
-           * Detect whether the title is just our brand name. If so we drop the redundant
-           * "ATStore" subtitle line — the wordmark already carries it. Otherwise we show the
-           * page-specific title beneath the wordmark.
-           */
-          const titleIsBrand = /^at[-\s]?store$/i.test(title.trim());
-          const { regular, bold } = await getFonts();
+          const { searchParams } = new URL(request.url);
+          const title = getPageTitle(getQueryText(searchParams, "title", 90));
+          const description = title
+            ? getQueryText(searchParams, "description", 150)
+            : HOME_DESCRIPTION;
+          const fonts = await getOgFonts("site");
 
           const svg = await satori(
-            <div
-              style={{
-                alignItems: "stretch",
-                background: `linear-gradient(135deg, ${BRAND_GRADIENT_START} 0%, ${BRAND_GRADIENT_END} 100%)`,
-                color: BRAND_INK,
-                display: "flex",
-                flexDirection: "column",
-                fontFamily: "Inter",
-                height: "100%",
-                justifyContent: "center",
-                padding: "96px",
-                position: "relative",
-                width: "100%",
-                border: `2px solid ${BRAND_BORDER}`,
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "32px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 168,
-                    height: 168,
-                    borderRadius: 36,
-                    background: "rgba(255, 255, 255, 0.65)",
-                    border: `2px solid ${BRAND_BORDER}`,
-                    fontSize: 120,
-                    fontWeight: 700,
-                    lineHeight: 1,
-                    color: BRAND_INK,
-                  }}
-                >
-                  {/*
-                   * In Inter the "@" sits noticeably low inside the line box (its optical
-                   * center is a bit below the geometric center of the em-square). Flex
-                   * `alignItems: center` aligns the line box, not the glyph, so the badge
-                   * looks visibly bottom-heavy. Nudge the glyph up a few pixels — tuned so
-                   * the curl of the @ sits on the badge's horizontal centerline.
-                   */}
-                  <div
-                    style={{ display: "flex", transform: "translateY(-10px)" }}
-                  >
-                    @
+            <OgWallCard
+              title={
+                title ?? (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <div style={{ display: "flex" }}>Find your next</div>
+                    <div style={{ display: "flex", gap: 18 }}>
+                      favorite
+                      <OgAccent>app.</OgAccent>
+                    </div>
                   </div>
+                )
+              }
+              description={description}
+              wall={
+                <div style={{ display: "flex" }}>
+                  <img
+                    alt=""
+                    src={appWall}
+                    width={WALL_WIDTH}
+                    height={OG_IMAGE_HEIGHT}
+                    style={{
+                      left: OG_IMAGE_WIDTH - WALL_WIDTH,
+                      position: "absolute",
+                      top: 0,
+                    }}
+                  />
+                  <OgWallFade
+                    left={OG_IMAGE_WIDTH - WALL_WIDTH - 1}
+                    width={121}
+                  />
                 </div>
-                <div
-                  style={{
-                    color: "white",
-                    display: "flex",
-                    fontSize: 144,
-                    fontWeight: 700,
-                    letterSpacing: "-0.02em",
-                    lineHeight: 1,
-                    textShadow: "0 3px 8px rgba(0, 0, 0, 0.22)",
-                  }}
-                >
-                  ATStore
-                </div>
-              </div>
-              {titleIsBrand ? null : (
-                <div
-                  style={{
-                    color: "white",
-                    display: "flex",
-                    flexWrap: "wrap",
-                    fontSize: 56,
-                    fontWeight: 700,
-                    lineHeight: 1.1,
-                    marginTop: 56,
-                    maxWidth: "100%",
-                    textShadow: "0 2px 6px rgba(0, 0, 0, 0.22)",
-                  }}
-                >
-                  {title}
-                </div>
-              )}
-              <div
-                style={{
-                  color: "rgba(255, 255, 255, 0.92)",
-                  display: "flex",
-                  flexWrap: "wrap",
-                  fontSize: 32,
-                  lineHeight: 1.35,
-                  marginTop: titleIsBrand ? 56 : 24,
-                  maxWidth: "100%",
-                  textShadow: "0 1px 3px rgba(0, 0, 0, 0.22)",
-                }}
-              >
-                {description}
-              </div>
-            </div>,
+              }
+            />,
             {
-              width: OG_WIDTH,
-              height: OG_HEIGHT,
-              fonts: [
-                { name: "Inter", data: regular, weight: 400, style: "normal" },
-                { name: "Inter", data: bold, weight: 700, style: "normal" },
-              ],
+              width: OG_IMAGE_WIDTH,
+              height: OG_IMAGE_HEIGHT,
+              fonts,
               loadAdditionalAsset: loadAppleEmojiAsset as NonNullable<
                 SatoriOptions["loadAdditionalAsset"]
               >,
             },
           );
 
-          return renderOg(svg, { width: OG_WIDTH, height: OG_HEIGHT });
+          return renderOg(svg);
         } catch (error) {
           const message =
             error instanceof Error

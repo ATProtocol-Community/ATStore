@@ -29,3 +29,32 @@ export function AtStoreMark({ size }: { size: number }) {
     </svg>
   );
 }
+
+/**
+ * `AtStoreLogo` for Satori: "at·store" in Bricolage ExtraBold with an accent dot. The card
+ * must load the "site" fonts (`getOgFonts("site")`).
+ */
+export function AtStoreWordmark({
+  fontSize,
+  accent,
+}: {
+  fontSize: number;
+  accent: string;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        fontFamily: "Bricolage Grotesque",
+        fontSize,
+        fontWeight: 800,
+        letterSpacing: "-0.025em",
+        lineHeight: 1,
+      }}
+    >
+      at
+      <span style={{ color: accent, margin: "0 1px" }}>·</span>
+      store
+    </div>
+  );
+}

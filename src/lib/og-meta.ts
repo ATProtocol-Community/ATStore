@@ -13,6 +13,8 @@ type OgMetaInput = {
 
 const DEFAULT_OG_WIDTH = "1200";
 const DEFAULT_OG_HEIGHT = "630";
+/** Bump when the `/og` or `/og/tag` design changes, so link-preview caches fetch the new card. */
+const OG_DESIGN_VERSION = "2";
 // Production only sets ATPROTO_BASE_URL, so relying on BETTER_AUTH_URL alone left og:image relative.
 const SITE_ORIGIN = (
   process.env.BETTER_AUTH_URL?.trim() ||
@@ -69,6 +71,7 @@ export function buildFallbackOgImageUrl(input: {
     params.set("reviews", String(Math.max(0, Math.floor(input.reviews))));
   }
 
+  params.set("v", OG_DESIGN_VERSION);
   return `/og?${params.toString()}`;
 }
 
@@ -111,16 +114,12 @@ export function buildAppProfileOgImageUrl(input: { did: string }) {
 }
 
 /**
- * Build an OG image URL for the tag-card style preview (`/og/tag`). Used by both app-tag and
- * directory/protocol category routes — pass the `tag` (used for accent + emoji lookup), an
- * optional `label` (for human-friendly title casing like "Account Tool" vs the slug
- * "account-tool"), and an optional `kind` shown as the small uppercase badge in the header
- * (e.g. "App Tag", "Category", "Protocol").
+ * OG image URL for a tag page or `/games` (`/og/tag`): the title next to a wall of that
+ * section's app icons. `label` is the display name when it differs from the tag.
  */
 export function buildAppTagOgImageUrl(input: {
   tag: string;
   label?: string;
-  kind?: string;
   count?: number;
 }) {
   const params = new URLSearchParams();
@@ -128,12 +127,10 @@ export function buildAppTagOgImageUrl(input: {
   if (input.label?.trim()) {
     params.set("label", truncate(input.label.trim(), 64));
   }
-  if (input.kind?.trim()) {
-    params.set("kind", truncate(input.kind.trim(), 24));
-  }
   if (typeof input.count === "number" && Number.isFinite(input.count)) {
     params.set("count", String(Math.max(0, Math.floor(input.count))));
   }
+  params.set("v", OG_DESIGN_VERSION);
   return `/og/tag?${params.toString()}`;
 }
 

@@ -5,6 +5,8 @@ import { areaPath, linePath } from "#/components/stats/curve";
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
 import { getStoreActivity } from "#/integrations/tanstack-query/api-directory-listings.functions";
+import { AtStoreWordmark } from "#/lib/og-brand-mark";
+import { getOgFonts } from "#/lib/og-fonts.server";
 import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
@@ -17,14 +19,6 @@ const WIDTH = OG_IMAGE_WIDTH;
 const HEIGHT = OG_IMAGE_HEIGHT;
 const CHART_TOP = 318;
 const CHART_HEIGHT = HEIGHT - CHART_TOP;
-
-/** The site's own faces (Satori can't read the self-hosted woff2 files). */
-const FONT_BASE = "https://cdn.jsdelivr.net/fontsource/fonts";
-const FONT_URLS = {
-  title: `${FONT_BASE}/bricolage-grotesque@latest/latin-800-normal.woff`,
-  regular: `${FONT_BASE}/mona-sans@latest/latin-400-normal.woff`,
-  bold: `${FONT_BASE}/mona-sans@latest/latin-700-normal.woff`,
-};
 
 /** Dark paper surface and the dark-mode chart steps from `chart.stylex.tsx`. */
 const BG = "#14130f";
@@ -48,26 +42,6 @@ const SPAN: Record<NonNullable<StatsSearch["range"]>, string> = {
   "12w": "12 weeks",
   "52w": "52 weeks",
 };
-
-type Fonts = Record<keyof typeof FONT_URLS, ArrayBuffer>;
-let fontPromise: Promise<Fonts> | null = null;
-
-async function fetchArrayBuffer(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Could not load asset (${response.status}) from ${url}`);
-  }
-  return response.arrayBuffer();
-}
-
-function getFonts() {
-  fontPromise ??= Promise.all([
-    fetchArrayBuffer(FONT_URLS.title),
-    fetchArrayBuffer(FONT_URLS.regular),
-    fetchArrayBuffer(FONT_URLS.bold),
-  ]).then(([title, regular, bold]) => ({ title, regular, bold }));
-  return fontPromise;
-}
 
 /** Small JPEG data URL for an app icon, so Satori never fetches or decodes large images. */
 async function iconDataUrl(url: string | null): Promise<string | null> {
@@ -145,7 +119,7 @@ export const Route = createFileRoute("/og/stats")({
           );
           const [{ listings, activity }, fonts] = await Promise.all([
             getStoreActivity({ db, schema }),
-            getFonts(),
+            getOgFonts("site"),
           ]);
           const stats = storeStats(listings, activity, {
             range: search.range,
@@ -233,21 +207,7 @@ export const Route = createFileRoute("/og/stats")({
                 }}
               >
                 <div style={{ alignItems: "center", display: "flex", gap: 18 }}>
-                  {/* Matches `AtStoreLogo`: "at·store" in Bricolage ExtraBold, accent dot. */}
-                  <div
-                    style={{
-                      display: "flex",
-                      fontFamily: "Bricolage Grotesque",
-                      fontSize: 38,
-                      fontWeight: 800,
-                      letterSpacing: "-0.025em",
-                      lineHeight: 1,
-                    }}
-                  >
-                    at
-                    <span style={{ color: ACCENT, margin: "0 1px" }}>·</span>
-                    store
-                  </div>
+                  <AtStoreWordmark fontSize={38} accent={ACCENT} />
                   <div style={{ color: MUTED, display: "flex", fontSize: 28 }}>
                     Stats
                   </div>
@@ -391,26 +351,7 @@ export const Route = createFileRoute("/og/stats")({
             {
               width: WIDTH,
               height: HEIGHT,
-              fonts: [
-                {
-                  name: "Bricolage Grotesque",
-                  data: fonts.title,
-                  weight: 800,
-                  style: "normal",
-                },
-                {
-                  name: "Mona Sans",
-                  data: fonts.regular,
-                  weight: 400,
-                  style: "normal",
-                },
-                {
-                  name: "Mona Sans",
-                  data: fonts.bold,
-                  weight: 700,
-                  style: "normal",
-                },
-              ],
+              fonts,
             },
           );
 
