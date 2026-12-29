@@ -34,7 +34,11 @@ import { directoryListingApi } from "../integrations/tanstack-query/api-director
 import { user } from "../integrations/tanstack-query/api-user.functions";
 import { getLegacyDirectoryListingId } from "../lib/directory-listing-slugs";
 import { scrollBehavior } from "../lib/motion";
-import { buildListingReviewOgImageUrl, buildRouteOgMeta } from "../lib/og-meta";
+import {
+  buildListingReviewOgImageUrl,
+  buildRouteOgMeta,
+  getListingOgImage,
+} from "../lib/og-meta";
 import { Route as ProductReviewsRoute } from "./_header-layout.products.$productId.reviews";
 
 const reviewsIndexSearchSchema = z.object({
@@ -70,7 +74,7 @@ export const Route = createFileRoute(
     let ogTitle = `${listing.name} reviews | at-store`;
     let ogDescription =
       listing.tagline || "Read and write reviews for products on at-store.";
-    let ogImage: string | null = listing.heroImageUrl || null;
+    let ogImage: string | null = getListingOgImage(listing);
     let ogImageAlt: string | null = null;
 
     const reviewParam = deps.reviewFromSearch;
@@ -85,7 +89,7 @@ export const Route = createFileRoute(
         /** “Read” surfaces in link previews (Slack, Discord, iMessage) via og:title / description. */
         ogTitle = `Read · ${author}'s “${listing.name}” review | at-store`;
         ogDescription = `${String(hit.rating)}/5 — Open to read the full review on at-store.`;
-        ogImageAlt = `Read ${author}'s review of ${listing.name} on AT Store`;
+        ogImageAlt = `Read ${author}'s review of ${listing.name} on at-store`;
       }
     }
 

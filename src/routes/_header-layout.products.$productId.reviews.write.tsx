@@ -30,7 +30,7 @@ import { directoryListingApi } from "../integrations/tanstack-query/api-director
 import { user } from "../integrations/tanstack-query/api-user.functions";
 import { blueskyReviewShareIntentHref } from "../lib/bluesky-review-share";
 import { getLegacyDirectoryListingId } from "../lib/directory-listing-slugs";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 import { Route as ProductReviewsRoute } from "./_header-layout.products.$productId.reviews";
 
 export const Route = createFileRoute(
@@ -53,7 +53,7 @@ export const Route = createFileRoute(
       ogDescription:
         listing?.tagline ||
         "Share your product review with the at-store community.",
-      ogImage: listing?.heroImageUrl || null,
+      ogImage: getListingOgImage(listing),
     };
   },
   head: ({ loaderData }) =>

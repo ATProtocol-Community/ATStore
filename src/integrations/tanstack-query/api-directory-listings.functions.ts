@@ -146,7 +146,6 @@ import type {
   DirectoryCategoryTreeNode,
 } from "../../lib/directory-categories";
 
-import { formatAppTagLabel } from "../../lib/app-tag-metadata";
 import {
   normalizeAppTags,
   popularTagsFromAllAssignments,
@@ -185,7 +184,7 @@ import {
   sanitizeListingDescription,
   sanitizeListingTagline,
 } from "../../lib/listing-copy";
-import { buildFallbackOgImageUrl } from "../../lib/og-meta";
+import { buildListingOgImageUrl } from "../../lib/og-meta";
 import { storeStats, validateStatsSearch } from "../../lib/store-stats";
 import { dbMiddleware } from "./db-middleware";
 
@@ -7532,7 +7531,7 @@ export type AdminListingHeroReviewRow = {
   heroImageUrl: string | null;
   /** Public hero image URL when set on the listing. */
   ogShareImageFromHero: string | null;
-  /** `/og?…` card used for Open Graph when there is no hero. */
+  /** `/og/app?…` card used for Open Graph when there is no hero. */
   ogFallbackImagePath: string;
   /** Relative URL: resolved hero if set, otherwise the fallback `/og` card. */
   effectiveOgImagePath: string;
@@ -7556,11 +7555,8 @@ const getAdminListingHeroReview = createServerFn({ method: "GET" })
         id: t.id,
         name: t.name,
         slug: t.slug,
-        tagline: t.tagline,
-        fullDescription: t.fullDescription,
         heroImageUrl: t.heroImageUrl,
         repoDid: t.repoDid,
-        appTags: t.appTags,
         externalUrl: t.externalUrl,
         sourceUrl: t.sourceUrl,
       })
@@ -7570,22 +7566,8 @@ const getAdminListingHeroReview = createServerFn({ method: "GET" })
 
     return rows.map((row): AdminListingHeroReviewRow => {
       const heroImageUrl = httpsListingImageUrlOrNull(row.heroImageUrl);
-      const tagline =
-        sanitizeListingTagline(row.tagline) ||
-        sanitizeListingTagline(row.fullDescription) ||
-        "Discover a polished Bluesky tool.";
-      const primaryTag = row.appTags?.[0]
-        ? formatAppTagLabel(row.appTags[0])
-        : null;
-      const ogDescription = primaryTag
-        ? `${tagline} Tag: ${primaryTag}.`
-        : tagline;
-      const ogTitle = `${row.name} | at-store`;
       const resolvedHero = publicMediaUrlOrNull(heroImageUrl);
-      const ogFallbackImagePath = buildFallbackOgImageUrl({
-        title: ogTitle,
-        description: ogDescription,
-      });
+      const ogFallbackImagePath = buildListingOgImageUrl(row.id);
       const effectiveOgImagePath = resolvedHero ?? ogFallbackImagePath;
       const productSlug =
         row.slug?.trim() || buildDirectoryListingSlug({ name: row.name });

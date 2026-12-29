@@ -119,7 +119,7 @@ export const Route = createFileRoute("/og/stats")({
           );
           const [{ listings, activity }, fonts] = await Promise.all([
             getStoreActivity({ db, schema }),
-            getOgFonts("site"),
+            getOgFonts(),
           ]);
           const stats = storeStats(listings, activity, {
             range: search.range,

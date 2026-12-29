@@ -56,9 +56,16 @@ import {
   toggleBrowseFilter,
   validateBrowseSearch,
 } from "../lib/browse-listings";
-import { getDirectoryCategoryOption } from "../lib/directory-categories";
+import {
+  getDirectoryCategoryOption,
+  getDirectoryCategoryTitle,
+} from "../lib/directory-categories";
 import { GAMES_APP_TAG_SLUG } from "../lib/game-listing";
-import { buildAppTagOgImageUrl, buildRouteOgMeta } from "../lib/og-meta";
+import {
+  buildAppTagOgImageUrl,
+  buildCategoryOgImageUrl,
+  buildRouteOgMeta,
+} from "../lib/og-meta";
 import { useDebouncedQueryDraft } from "../lib/useDebouncedQueryDraft";
 
 const QUERY_DEBOUNCE_MS = 250;
@@ -119,7 +126,7 @@ export const Route = createFileRoute("/_header-layout/apps/")({
   },
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
-    const { facets } = await context.queryClient.ensureQueryData(
+    const { facets, total } = await context.queryClient.ensureQueryData(
       directoryListingApi.getBrowsePageQueryOptions(deps),
     );
 
@@ -139,10 +146,15 @@ export const Route = createFileRoute("/_header-layout/apps/")({
 
     const categoryPreset = getSingleCategoryPreset(deps);
     if (categoryPreset) {
+      const categoryTitle = getDirectoryCategoryTitle(categoryPreset.id);
       return {
-        ogTitle: `${categoryPreset.label} | at-store`,
+        ogTitle: `${categoryTitle} | at-store`,
         ogDescription: categoryPreset.description,
-        ogImage: undefined,
+        ogImage: buildCategoryOgImageUrl({
+          categoryId: categoryPreset.id,
+          label: categoryTitle,
+          count: total,
+        }),
       };
     }
 

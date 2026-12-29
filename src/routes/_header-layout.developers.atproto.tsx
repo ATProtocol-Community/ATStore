@@ -401,7 +401,7 @@ export const Route = createFileRoute("/_header-layout/developers/atproto")({
     buildRouteOgMeta({
       title: "AT Protocol API | at-store",
       description:
-        "AT Store XRPC endpoints: directory reads, notifications, and listing-review integration.",
+        "at-store XRPC endpoints: directory reads, notifications, and listing-review integration.",
     }),
   component: DevelopersAtprotoPage,
 });

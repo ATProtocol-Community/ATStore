@@ -137,6 +137,12 @@ export function getDirectoryCategoryOption(
   return createOption(normalizedPathIds);
 }
 
+/** Name that stands on its own: "Bluesky Client" for `apps/bluesky/client`, not just "Client". */
+export function getDirectoryCategoryTitle(categoryId: string) {
+  const labels = getDirectoryCategoryOption(categoryId)?.pathLabels ?? [];
+  return (labels.length > 1 ? labels.slice(1) : labels).join(" ") || "Apps";
+}
+
 /** First non-empty assigned category; used for single-category UI and legacy `categorySlug` fields. */
 export function primaryCategorySlug(
   slugs: string[] | null | undefined,

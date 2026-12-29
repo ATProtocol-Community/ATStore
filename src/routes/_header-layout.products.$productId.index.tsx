@@ -63,7 +63,7 @@ import { getLegacyDirectoryListingId } from "../lib/directory-listing-slugs";
 import { ATMOSPHERE_GAMES_URL, isGameOnlyListing } from "../lib/game-listing";
 import { getDirectoryListingHeroImageAlt } from "../lib/listing-copy";
 import { listingMetricsFields, trackMetric } from "../lib/metrics";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 import { LISTING_HERO_TRANSITION } from "../lib/view-transitions";
 
 const PRODUCT_UPDATES_PREVIEW_COUNT = 3;
@@ -132,7 +132,7 @@ export const Route = createFileRoute("/_header-layout/products/$productId/")({
       page,
       ogTitle,
       ogDescription,
-      ogImage: listing.heroImageUrl || null,
+      ogImage: getListingOgImage(listing),
       preloadHeroImages,
     };
   },

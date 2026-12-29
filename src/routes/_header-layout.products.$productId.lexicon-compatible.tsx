@@ -27,9 +27,7 @@ import {
   oauthLexiconKeyKindLabel,
   parseOAuthLexiconKey,
 } from "../lib/oauth-scope-lexicon-keys";
-import { buildRouteOgMeta } from "../lib/og-meta";
-
-const LEXICON_COMPATIBLE_PAGE_CAP = 250;
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 
 const sortOptions = [
   { id: "popular", label: "Popular" },
@@ -163,9 +161,9 @@ export const Route = createFileRoute(
       productId: listing.id,
       productSlug,
       listingName: listing.name,
-      ogTitle: `Lexicon-compatible apps · ${listing.name} | at-store`,
-      ogDescription: `${String(data.count)} verified app${data.count === 1 ? "" : "s"} overlap OAuth scope vocabulary with ${listing.name} (up to ${String(LEXICON_COMPATIBLE_PAGE_CAP)} in the grid). Badges list ${String(data.matchLexiconEntries.length)} repo record collection${data.matchLexiconEntries.length === 1 ? "" : "s"} with other-app counts.`,
-      ogImage: listing.heroImageUrl || null,
+      ogTitle: `Apps that work with ${listing.name} data | at-store`,
+      ogDescription: `${String(data.count)} app${data.count === 1 ? "" : "s"} that can use the same kinds of data as ${listing.name}.`,
+      ogImage: getListingOgImage(listing),
     };
   },
   head: ({ loaderData }) =>

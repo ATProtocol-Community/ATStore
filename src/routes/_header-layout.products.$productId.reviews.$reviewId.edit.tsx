@@ -20,7 +20,7 @@ import { Button } from "../design-system/button";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
 import { user } from "../integrations/tanstack-query/api-user.functions";
 import { getLegacyDirectoryListingId } from "../lib/directory-listing-slugs";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 import { Route as ProductReviewsRoute } from "./_header-layout.products.$productId.reviews";
 
 export const Route = createFileRoute(
@@ -56,7 +56,7 @@ export const Route = createFileRoute(
       ogTitle: `Edit your review of ${listing.name} | at-store`,
       ogDescription:
         listing.tagline || `Update your review of ${listing.name} on at-store.`,
-      ogImage: listing.heroImageUrl || null,
+      ogImage: getListingOgImage(listing),
     };
   },
   head: ({ loaderData }) =>

@@ -11,7 +11,7 @@ import {
   getDirectoryListingSlug,
   getLegacyDirectoryListingId,
 } from "../lib/directory-listing-slugs";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 
 const LISTING_MENTIONS_FULL_PAGE_LIMIT = 50;
 
@@ -59,7 +59,7 @@ export const Route = createFileRoute(
       ogDescription:
         listing.tagline ||
         "Posts on Bluesky that mention this listing on at-store.",
-      ogImage: listing.heroImageUrl || null,
+      ogImage: getListingOgImage(listing),
     };
   },
   head: ({ loaderData }) =>

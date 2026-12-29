@@ -28,9 +28,9 @@ export const Route = createFileRoute("/_header-layout/apps/lexicons")({
     ),
   head: () =>
     buildRouteOgMeta({
-      title: "Lexicons | at-store",
+      title: "Data types | at-store",
       description:
-        "Browse verified apps that share repo record collection lexicons from OAuth scopes.",
+        "See which apps work with the same kinds of data, so what you make in one can show up in another.",
     }),
   component: AppsLexiconsHubPage,
 });

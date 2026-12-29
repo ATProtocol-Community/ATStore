@@ -1,16 +1,8 @@
-import type { SatoriOptions } from "satori";
-
 import { createFileRoute } from "@tanstack/react-router";
 import appWall from "#/assets/og-app-wall.jpg?inline";
-import { loadAppleEmojiAsset } from "#/lib/og-emoji.server";
-import { getOgFonts } from "#/lib/og-fonts.server";
+import { handleOg, renderOgCard } from "#/lib/og-card.server";
 import { OgAccent, OgWallCard, OgWallFade } from "#/lib/og-wall-card";
-import {
-  OG_IMAGE_HEIGHT,
-  OG_IMAGE_WIDTH,
-  renderOg,
-} from "#/lib/render-og.server";
-import satori from "satori";
+import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "#/lib/render-og.server";
 
 /** `og-app-wall.jpg` is cropped from the hero on at-store's own listing; it fills the height. */
 const WALL_WIDTH = 615;
@@ -23,7 +15,8 @@ function getQueryText(
   key: string,
   maxLength: number,
 ) {
-  const value = searchParams.get(key)?.trim() ?? "";
+  // Mona Sans draws "★" (used for ratings in app titles) as the GitHub logo; the emoji is safe.
+  const value = (searchParams.get(key)?.trim() ?? "").replaceAll("★", "⭐");
   return value.length > maxLength
     ? `${value.slice(0, maxLength - 1).trimEnd()}…`
     : value;
@@ -41,16 +34,15 @@ function getPageTitle(title: string) {
 export const Route = createFileRoute("/og/")({
   server: {
     handlers: {
-      GET: async ({ request }) => {
-        try {
+      GET: ({ request }) =>
+        handleOg(async () => {
           const { searchParams } = new URL(request.url);
           const title = getPageTitle(getQueryText(searchParams, "title", 90));
           const description = title
             ? getQueryText(searchParams, "description", 150)
             : HOME_DESCRIPTION;
-          const fonts = await getOgFonts("site");
 
-          const svg = await satori(
+          return renderOgCard(
             <OgWallCard
               title={
                 title ?? (
@@ -84,31 +76,8 @@ export const Route = createFileRoute("/og/")({
                 </div>
               }
             />,
-            {
-              width: OG_IMAGE_WIDTH,
-              height: OG_IMAGE_HEIGHT,
-              fonts,
-              loadAdditionalAsset: loadAppleEmojiAsset as NonNullable<
-                SatoriOptions["loadAdditionalAsset"]
-              >,
-            },
           );
-
-          return renderOg(svg);
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Could not render OG image.";
-
-          return new Response(message, {
-            status: 500,
-            headers: {
-              "Content-Type": "text/plain; charset=utf-8",
-            },
-          });
-        }
-      },
+        }),
     },
   },
 });

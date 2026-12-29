@@ -1,601 +1,124 @@
-import type { SatoriOptions } from "satori";
-
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "#/db/index.server";
 import * as schema from "#/db/schema";
 import { fetchBlueskyPublicProfileFields } from "#/lib/bluesky-public-profile";
-import { httpsListingImageUrlOrNull } from "#/lib/listing-image-url";
-import { AtStoreMark } from "#/lib/og-brand-mark";
-import { loadAppleEmojiAsset } from "#/lib/og-emoji.server";
-import { getOgFonts } from "#/lib/og-fonts.server";
 import {
-  OG_IMAGE_HEIGHT,
-  OG_IMAGE_WIDTH,
-  renderOg,
-} from "#/lib/render-og.server";
+  handleOg,
+  ogError,
+  renderOgCard,
+  truncateOgText,
+} from "#/lib/og-card.server";
+import { loadOgIcon, loadOgIcons } from "#/lib/og-icons.server";
+import { OgIconWall, OgStatRow, OgWallCard } from "#/lib/og-wall-card";
 import { and, avg, count, desc, eq, isNull } from "drizzle-orm";
-import satori from "satori";
-
-const OG_WIDTH = OG_IMAGE_WIDTH;
-const OG_HEIGHT = OG_IMAGE_HEIGHT;
-
-const BG = "#ffffff";
-const BORDER = "#e4e4e7";
-const TEXT = "#0a0a0a";
-const TEXT_MUTED = "#71717a";
-const TEXT_LABEL = "#a1a1aa";
-const SURFACE_SUBTLE = "#fafafa";
-
-/**
- * Avatar fallback uses a soft peach surface with a deep red ink so the initials read with
- * strong contrast at 1200×630 raster size. Single palette (not hashed) keeps OG previews
- * deterministic and matches the design comp.
- */
-const AVATAR_FALLBACK_BG_FROM = "#fde2dc";
-const AVATAR_FALLBACK_BG_TO = "#f6c4b8";
-const AVATAR_FALLBACK_INK = "#7a1a1a";
-const AVATAR_BORDER = "#f0d3cb";
-
-const AVATAR_DISPLAY_PX = 168;
-/** Rounded-square radius — matches `Avatar` size `xl` ratio (~radius.xl on a 5xl square). */
-const AVATAR_RADIUS = "36px";
-/**
- * Bottom strip of favorite app icons. Sized so 8 squircle icons + 7 × 18px gaps fit inside
- * the OG canvas's 1072px content width (1200 − 2 × 64px padding) with a little breathing
- * room (8 × 116 + 7 × 18 = 1054).
- */
-const FAVORITE_CARDS_LIMIT = 8;
-const FAVORITE_ICON_DISPLAY_PX = 116;
-const FAVORITE_ICON_GAP_PX = 18;
-const FAVORITE_ICON_RADIUS = "26px";
 
 function isPlausiblePublicDid(value: string) {
-  const s = value.trim();
-  return s.startsWith("did:") && s.length >= 12 && s.length <= 2048;
-}
-
-function truncate(value: string, maxLength: number) {
-  if (value.length <= maxLength) {
-    return value;
-  }
-
-  return `${value.slice(0, maxLength - 1).trimEnd()}…`;
+  return value.startsWith("did:") && value.length >= 12 && value.length <= 2048;
 }
 
 function formatDidShort(did: string) {
-  const d = did.trim();
-  if (d.length <= 28) return d;
-  return `${d.slice(0, 16)}…${d.slice(-6)}`;
+  return did.length <= 28 ? did : `${did.slice(0, 16)}…${did.slice(-6)}`;
 }
 
-function initialsFrom(label: string) {
-  const t =
-    typeof label === "string" ? label.trim() : String(label ?? "").trim();
-  if (!t) return "?";
-  const parts = t.split(/\s+/).filter(Boolean).slice(0, 2);
-  return parts.map((p) => p[0]?.toUpperCase() ?? "").join("") || "?";
-}
+const compactNumber = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 
-function ogRemoteImgSrc(url: string | null | undefined): string | null {
-  const t = typeof url === "string" ? url.trim() : "";
-  if (!t || !/^https?:\/\//i.test(t)) {
-    return null;
-  }
-  return t;
-}
-
-/**
- * Fetch + resize remote images before `satori()` so pixels are fully decoded. Mirrors the
- * helper in `og.review.tsx` — a small JPEG data URL keeps Yoga happy (huge raw `data:` blobs
- * break it).
- */
-async function preloadOgRasterImageForSatori(
-  url: string | null | undefined,
-  displayEdgePx: number,
-): Promise<string | undefined> {
-  const src = ogRemoteImgSrc(url);
-  if (!src) {
-    return undefined;
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15_000);
-    const res = await fetch(src, {
-      signal: controller.signal,
-      headers: { Accept: "image/*,*/*" },
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      return undefined;
-    }
-
-    const input = Buffer.from(await res.arrayBuffer());
-    if (input.byteLength === 0 || input.byteLength > 12_000_000) {
-      return undefined;
-    }
-
-    const { default: sharp } = await import("sharp");
-
-    const encode = async (edge: number, quality: number) =>
-      sharp(input, { failOn: "none" })
-        .rotate()
-        .resize(edge, edge, { fit: "cover" })
-        .jpeg({ quality, mozjpeg: true })
-        .toBuffer();
-
-    const edge = Math.min(384, Math.max(displayEdgePx * 2, displayEdgePx));
-    let buf = await encode(edge, 84);
-    if (buf.byteLength > 300_000) {
-      buf = await encode(Math.min(192, edge), 78);
-    }
-    if (buf.byteLength > 350_000) {
-      buf = await encode(128, 72);
-    }
-
-    return `data:image/jpeg;base64,${buf.toString("base64")}`;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Number formatter that keeps the OG card's 1-3 digit numerals legible at large size — long
- * counts get a `1.2k` style abbreviation so the row never has to wrap.
- */
-function formatStatCount(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "0";
-  const n = Math.floor(value);
-  if (n < 1000) return String(n);
-  if (n < 10_000) {
-    return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
-  }
-  if (n < 1_000_000) return `${Math.floor(n / 1000)}k`;
-  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
-}
-
-function formatAvgRating(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return value.toFixed(1);
-}
-
+/** Card for a profile: who they are, next to a wall of the apps they've favorited. */
 export const Route = createFileRoute("/og/profile")({
   server: {
     handlers: {
-      GET: async ({ request }) => {
-        try {
-          const url = new URL(request.url);
-          const did = url.searchParams.get("did")?.trim() ?? "";
-
-          if (!isPlausiblePublicDid(did)) {
-            return new Response("Invalid did.", {
-              status: 400,
-              headers: { "Content-Type": "text/plain; charset=utf-8" },
-            });
-          }
+      GET: ({ request }) =>
+        handleOg(async () => {
+          const did =
+            new URL(request.url).searchParams.get("did")?.trim() ?? "";
+          if (!isPlausiblePublicDid(did)) return ogError("Invalid did.", 400);
 
           const reviews = schema.storeListingReviews;
           const favorites = schema.storeListingFavorites;
           const listings = schema.storeListings;
           const verified = eq(listings.verificationStatus, "verified");
 
-          const [profile, reviewAggRows, favoriteCountRows, favoriteRows] =
-            await Promise.all([
-              fetchBlueskyPublicProfileFields(did),
-              db
-                .select({
-                  reviewsCount: count(),
-                  averageRating: avg(reviews.rating),
-                })
-                .from(reviews)
-                .innerJoin(listings, eq(reviews.storeListingId, listings.id))
-                .where(
-                  and(
-                    eq(reviews.authorDid, did),
-                    isNull(reviews.hiddenAt),
-                    verified,
-                  ),
+          const [profile, [reviewStats], favoriteRows] = await Promise.all([
+            fetchBlueskyPublicProfileFields(did),
+            db
+              .select({ count: count(), rating: avg(reviews.rating) })
+              .from(reviews)
+              .innerJoin(listings, eq(reviews.storeListingId, listings.id))
+              .where(
+                and(
+                  eq(reviews.authorDid, did),
+                  isNull(reviews.hiddenAt),
+                  verified,
                 ),
-              db
-                .select({ favoritesCount: count() })
-                .from(favorites)
-                .innerJoin(listings, eq(favorites.storeListingId, listings.id))
-                .where(and(eq(favorites.authorDid, did), verified)),
-              db
-                .select({
-                  id: listings.id,
-                  name: listings.name,
-                  iconUrl: listings.iconUrl,
-                  favoritedAt: favorites.favoriteCreatedAt,
-                })
-                .from(favorites)
-                .innerJoin(listings, eq(favorites.storeListingId, listings.id))
-                .where(and(eq(favorites.authorDid, did), verified))
-                .orderBy(desc(favorites.favoriteCreatedAt))
-                .limit(FAVORITE_CARDS_LIMIT),
-            ]);
+              ),
+            db
+              .select({ iconUrl: listings.iconUrl })
+              .from(favorites)
+              .innerJoin(listings, eq(favorites.storeListingId, listings.id))
+              .where(and(eq(favorites.authorDid, did), verified))
+              .orderBy(desc(favorites.favoriteCreatedAt)),
+          ]);
 
-          const reviewsCount = Number(reviewAggRows[0]?.reviewsCount ?? 0);
-          const avgRatingRaw = reviewAggRows[0]?.averageRating;
-          const averageRating =
-            avgRatingRaw == null
-              ? null
-              : Number.isFinite(Number(avgRatingRaw))
-                ? Number(avgRatingRaw)
-                : null;
-          const favoritesCount = Number(
-            favoriteCountRows[0]?.favoritesCount ?? 0,
-          );
+          const [avatar, { icons, complete }] = await Promise.all([
+            loadOgIcon(profile?.avatarUrl),
+            loadOgIcons(favoriteRows.map((row) => row.iconUrl)),
+          ]);
 
-          const handleRaw = profile?.handle?.trim() ?? "";
-          const handle = handleRaw.replace(/^@/, "") || null;
-          const handleLabel = handle ? `@${handle}` : null;
-          const displayNameRaw = profile?.displayName?.trim() ?? "";
-          const displayName = displayNameRaw || null;
-          const primaryLine = displayName || handleLabel || formatDidShort(did);
-          const secondaryLine = displayName && handleLabel ? handleLabel : null;
-
-          const favoriteIconSrcs = await Promise.all(
-            favoriteRows.map(async (row) => {
-              const u = httpsListingImageUrlOrNull(
-                row.iconUrl == null ? null : String(row.iconUrl),
-              );
-              const preloaded = await preloadOgRasterImageForSatori(
-                u,
-                FAVORITE_ICON_DISPLAY_PX,
-              );
-              return preloaded ?? ogRemoteImgSrc(u);
-            }),
-          );
-
-          const avatarPreloaded = await preloadOgRasterImageForSatori(
-            profile?.avatarUrl ?? null,
-            AVATAR_DISPLAY_PX,
-          );
-          const avatarImgSrc =
-            avatarPreloaded ?? ogRemoteImgSrc(profile?.avatarUrl ?? null);
-
-          const fonts = await getOgFonts("inter");
-
-          const titleText = truncate(primaryLine, 36);
-          const handleText = secondaryLine ? truncate(secondaryLine, 48) : null;
-
-          const hasReviews = reviewsCount > 0;
-          const hasFavoriteCards = favoriteRows.length > 0;
-
-          const svg = await satori(
-            <div
-              style={{
-                backgroundColor: BG,
-                borderColor: BORDER,
-                borderStyle: "solid",
-                borderWidth: "2px",
-                color: TEXT,
-                display: "flex",
-                flexDirection: "column",
-                fontFamily: "Inter",
-                height: "100%",
-                padding: "56px 64px",
-                width: "100%",
-                position: "relative",
-              }}
-            >
-              {/* Top-right ATStore wordmark — matches `AtStoreLogo` (navbar variant): the
-                  multi-circle logo mark followed by an `AT` (brand blue) / `Store` lockup. */}
-              <div
-                style={{
-                  alignItems: "center",
-                  display: "flex",
-                  gap: "12px",
-                  position: "absolute",
-                  right: "48px",
-                  top: "36px",
-                }}
-              >
-                <AtStoreMark size={64} />
-              </div>
-
-              {/* Hero: avatar + name/handle */}
-              <div
-                style={{
-                  alignItems: "center",
-                  display: "flex",
-                  flexDirection: "row",
-                  marginTop: "24px",
-                  width: "100%",
-                }}
-              >
-                <div
-                  style={{
-                    alignItems: "center",
-                    background: avatarImgSrc
-                      ? "transparent"
-                      : `linear-gradient(135deg, ${AVATAR_FALLBACK_BG_FROM} 0%, ${AVATAR_FALLBACK_BG_TO} 100%)`,
-                    borderColor: AVATAR_BORDER,
-                    borderRadius: AVATAR_RADIUS,
-                    borderStyle: "solid",
-                    borderWidth: "1px",
-                    display: "flex",
-                    flexShrink: 0,
-                    height: `${AVATAR_DISPLAY_PX}px`,
-                    justifyContent: "center",
-                    marginRight: "32px",
-                    overflow: "hidden",
-                    width: `${AVATAR_DISPLAY_PX}px`,
-                  }}
-                >
-                  {avatarImgSrc ? (
-                    <img
-                      alt=""
-                      src={avatarImgSrc}
-                      height={AVATAR_DISPLAY_PX}
-                      width={AVATAR_DISPLAY_PX}
-                      style={{
-                        height: `${AVATAR_DISPLAY_PX}px`,
-                        objectFit: "cover",
-                        objectPosition: "center",
-                        width: `${AVATAR_DISPLAY_PX}px`,
-                        overflow: "hidden",
-                        borderRadius: AVATAR_RADIUS,
-                      }}
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        alignItems: "center",
-                        color: AVATAR_FALLBACK_INK,
-                        display: "flex",
-                        fontSize: "64px",
-                        fontWeight: 700,
-                        justifyContent: "center",
-                        letterSpacing: "-0.02em",
-                        lineHeight: 1,
-                      }}
-                    >
-                      {initialsFrom(primaryLine)}
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    flex: 1,
-                    flexDirection: "column",
-                    minWidth: 0,
-                  }}
-                >
-                  <div
-                    style={{
-                      color: TEXT,
-                      display: "flex",
-                      fontSize: "76px",
-                      fontWeight: 700,
-                      letterSpacing: "-0.025em",
-                      lineHeight: 1.05,
-                    }}
-                  >
-                    {titleText}
-                  </div>
-                  {handleText ? (
-                    <div
-                      style={{
-                        color: TEXT_MUTED,
-                        display: "flex",
-                        fontSize: "32px",
-                        fontWeight: 500,
-                        lineHeight: 1.1,
-                        marginTop: "16px",
-                      }}
-                    >
-                      {handleText}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Stats row.
-                  Each column gets a fixed width — Satori's flex sizes columns to the value
-                  text rather than the wider label, so without an explicit width the labels
-                  bleed into the next column. */}
-              <div
-                style={{
-                  alignItems: "flex-end",
-                  display: "flex",
-                  flexDirection: "row",
-                  gap: "32px",
-                  marginTop: "40px",
-                  width: "100%",
-                }}
-              >
-                <StatColumn
-                  value={formatStatCount(favoritesCount)}
-                  label="Favorites"
-                  width="220px"
-                />
-                <StatColumn
-                  value={formatStatCount(reviewsCount)}
-                  label="Reviews"
-                  width="220px"
-                />
-                {hasReviews ? (
-                  <StatColumn
-                    value={formatAvgRating(averageRating)}
-                    label="Avg"
-                    width="220px"
-                    labelTrailing={
-                      <svg
-                        width="22"
-                        height="22"
-                        viewBox="0 0 24 24"
-                        xmlns="http://www.w3.org/2000/svg"
-                        style={{ marginLeft: "8px" }}
-                      >
-                        <path
-                          fill="#facc15"
-                          d="M12 2.5l2.95 6.36 6.93.7-5.21 4.71 1.49 6.83L12 17.77 5.84 21.1l1.49-6.83L2.12 9.56l6.93-.7L12 2.5z"
-                        />
-                      </svg>
-                    }
-                  />
-                ) : null}
-              </div>
-
-              {/* Bottom: favorite product cards */}
-              {hasFavoriteCards ? (
-                <div
-                  style={{
-                    borderTopColor: BORDER,
-                    borderTopStyle: "solid",
-                    borderTopWidth: "1px",
-                    display: "flex",
-                    flexDirection: "row",
-                    gap: `${FAVORITE_ICON_GAP_PX}px`,
-                    marginTop: "32px",
-                    paddingTop: "28px",
-                    width: "100%",
-                  }}
-                >
-                  {favoriteRows.map((row, idx) => {
-                    const iconSrc = favoriteIconSrcs[idx] ?? null;
-                    const name = truncate(
-                      String(row.name ?? "").trim() || "—",
-                      18,
-                    );
-                    return (
-                      <div
-                        key={row.id}
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: SURFACE_SUBTLE,
-                          borderColor: BORDER,
-                          borderRadius: FAVORITE_ICON_RADIUS,
-                          borderStyle: "solid",
-                          borderWidth: "1px",
-                          display: "flex",
-                          flexShrink: 0,
-                          height: `${FAVORITE_ICON_DISPLAY_PX}px`,
-                          justifyContent: "center",
-                          overflow: "hidden",
-                          width: `${FAVORITE_ICON_DISPLAY_PX}px`,
-                        }}
-                      >
-                        {iconSrc ? (
-                          <img
-                            alt=""
-                            src={iconSrc}
-                            height={FAVORITE_ICON_DISPLAY_PX}
-                            width={FAVORITE_ICON_DISPLAY_PX}
-                            style={{
-                              height: `${FAVORITE_ICON_DISPLAY_PX}px`,
-                              objectFit: "cover",
-                              objectPosition: "center",
-                              width: `${FAVORITE_ICON_DISPLAY_PX}px`,
-                              overflow: "hidden",
-                              borderRadius: FAVORITE_ICON_RADIUS,
-                            }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              color: TEXT_MUTED,
-                              display: "flex",
-                              fontSize: "40px",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {initialsFrom(name)}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>,
+          const handle = profile?.handle?.trim().replace(/^@/, "");
+          const name =
+            profile?.displayName?.trim() ||
+            (handle ? `@${handle}` : formatDidShort(did));
+          const reviewCount = reviewStats?.count ?? 0;
+          const stats = [
             {
-              width: OG_WIDTH,
-              height: OG_HEIGHT,
-              fonts,
-              loadAdditionalAsset: loadAppleEmojiAsset as NonNullable<
-                SatoriOptions["loadAdditionalAsset"]
-              >,
+              value: compactNumber.format(favoriteRows.length),
+              label: favoriteRows.length === 1 ? "Favorite" : "Favorites",
             },
+            {
+              value: compactNumber.format(reviewCount),
+              label: reviewCount === 1 ? "Review" : "Reviews",
+            },
+          ];
+          if (reviewCount > 0) {
+            stats.push({
+              value: Number(reviewStats?.rating ?? 0).toFixed(1),
+              label: "Average rating",
+            });
+          }
+
+          // Without favorites, the avatar takes the wall.
+          const showAvatarOnWall = icons.length === 0;
+          return renderOgCard(
+            <OgWallCard
+              lead={
+                avatar && !showAvatarOnWall ? (
+                  <img
+                    alt=""
+                    src={avatar.src}
+                    width={112}
+                    height={112}
+                    style={{ borderRadius: 56 }}
+                  />
+                ) : null
+              }
+              title={truncateOgText(name, 36)}
+              description={handle && !name.startsWith("@") ? `@${handle}` : ""}
+              footer={
+                favoriteRows.length > 0 || reviewCount > 0 ? (
+                  <OgStatRow stats={stats} />
+                ) : null
+              }
+              wall={
+                <OgIconWall
+                  icons={showAvatarOnWall && avatar ? [avatar.src] : icons}
+                />
+              }
+            />,
+            { complete: complete && (Boolean(avatar) || !profile?.avatarUrl) },
           );
-
-          return renderOg(svg, { width: OG_WIDTH, height: OG_HEIGHT });
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Could not render OG profile image.";
-
-          return new Response(message, {
-            status: 500,
-            headers: {
-              "Content-Type": "text/plain; charset=utf-8",
-            },
-          });
-        }
-      },
+        }),
     },
   },
 });
-
-function StatColumn({
-  value,
-  label,
-  width,
-  labelTrailing,
-}: {
-  value: string;
-  label: string;
-  width?: string;
-  /**
-   * Optional element appended after the label text — used to render a gold star next to
-   * "AVG" without relying on glyphs Inter doesn't ship (U+2605 renders as tofu).
-   */
-  labelTrailing?: React.ReactNode;
-}) {
-  return (
-    <div
-      style={{
-        alignItems: "flex-start",
-        display: "flex",
-        flexDirection: "column",
-        flexShrink: 0,
-        width: width ?? "auto",
-      }}
-    >
-      <div
-        style={{
-          color: TEXT,
-          display: "flex",
-          fontSize: "72px",
-          fontWeight: 700,
-          letterSpacing: "-0.02em",
-          lineHeight: 1,
-        }}
-      >
-        {value}
-      </div>
-      <div
-        style={{
-          alignItems: "center",
-          color: TEXT_LABEL,
-          display: "flex",
-          flexDirection: "row",
-          fontSize: "22px",
-          fontWeight: 700,
-          letterSpacing: "0.16em",
-          marginTop: "12px",
-          textTransform: "uppercase",
-        }}
-      >
-        <div style={{ display: "flex" }}>{label}</div>
-        {labelTrailing ?? null}
-      </div>
-    </div>
-  );
-}

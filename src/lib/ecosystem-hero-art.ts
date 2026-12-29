@@ -108,10 +108,6 @@ export function getEcosystemHeroArtSpec(categoryId: string) {
   return buildDefaultEcosystemHeroArtSpec(categoryId);
 }
 
-export function getEcosystemHeroAssetPathForCategory(_categoryId: string) {
-  return null;
-}
-
 export function getEcosystemHeroArtPrompt(
   spec: EcosystemHeroArtSpec,
   context?: EcosystemHeroArtPromptContext,

@@ -36,7 +36,7 @@ import {
 } from "../design-system/theme/typography.stylex";
 import { directoryListingApi } from "../integrations/tanstack-query/api-directory-listings.functions";
 import { user } from "../integrations/tanstack-query/api-user.functions";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 import { SKIP_PRODUCT_CLAIM_COOKIE } from "../lib/product-claim-eligibility";
 
 const searchSchema = z.object({
@@ -236,7 +236,7 @@ export const Route = createFileRoute("/_header-layout/product/claim")({
       ogTitle: "Claim your listing | at-store",
       ogDescription:
         "Move your store listing to your PDS and unlock full editing control.",
-      ogImage: previewListing?.heroImageUrl || null,
+      ogImage: getListingOgImage(previewListing),
     };
   },
   head: ({ loaderData }) =>

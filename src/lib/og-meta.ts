@@ -13,8 +13,8 @@ type OgMetaInput = {
 
 const DEFAULT_OG_WIDTH = "1200";
 const DEFAULT_OG_HEIGHT = "630";
-/** Bump when the `/og` or `/og/tag` design changes, so link-preview caches fetch the new card. */
-const OG_DESIGN_VERSION = "2";
+/** Bump when a card design changes, so link-preview caches fetch the new one. */
+const OG_DESIGN_VERSION = "3";
 // Production only sets ATPROTO_BASE_URL, so relying on BETTER_AUTH_URL alone left og:image relative.
 const SITE_ORIGIN = (
   process.env.BETTER_AUTH_URL?.trim() ||
@@ -86,6 +86,7 @@ export function buildListingReviewOgImageUrl(input: {
   const params = new URLSearchParams();
   params.set("listingId", input.listingId);
   params.set("reviewId", input.reviewId);
+  params.set("v", OG_DESIGN_VERSION);
   return `/og/review?${params.toString()}`;
 }
 
@@ -110,6 +111,7 @@ export function buildStatsOgImageUrl(
 export function buildAppProfileOgImageUrl(input: { did: string }) {
   const params = new URLSearchParams();
   params.set("did", input.did);
+  params.set("v", OG_DESIGN_VERSION);
   return `/og/profile?${params.toString()}`;
 }
 
@@ -132,6 +134,45 @@ export function buildAppTagOgImageUrl(input: {
   }
   params.set("v", OG_DESIGN_VERSION);
   return `/og/tag?${params.toString()}`;
+}
+
+/** Same card for a category or app ecosystem, e.g. `apps/bluesky/client`. */
+export function buildCategoryOgImageUrl(input: {
+  categoryId: string;
+  label: string;
+  count: number;
+}) {
+  const params = new URLSearchParams();
+  params.set("category", input.categoryId);
+  params.set("label", truncate(input.label, 64));
+  params.set("count", String(input.count));
+  params.set("v", OG_DESIGN_VERSION);
+  return `/og/tag?${params.toString()}`;
+}
+
+/** Card with a listing's name and icon (`/og/app`). */
+export function buildListingOgImageUrl(listingId: string) {
+  const params = new URLSearchParams();
+  params.set("id", listingId);
+  params.set("v", OG_DESIGN_VERSION);
+  return `/og/app?${params.toString()}`;
+}
+
+/**
+ * A listing's preview image: its banner, or the `/og/app` card when it has none. Games often use
+ * one image as both icon and banner, and `/og/app` decides whether that works as a banner.
+ */
+export function getListingOgImage(
+  listing:
+    | { id: string; heroImageUrl?: string | null; iconUrl?: string | null }
+    | null
+    | undefined,
+): string | null {
+  if (!listing) return null;
+  const banner = publicMediaUrlOrNull(listing.heroImageUrl);
+  return banner && banner !== listing.iconUrl?.trim()
+    ? banner
+    : buildListingOgImageUrl(listing.id);
 }
 
 export function buildRouteOgMeta(input: OgMetaInput) {

@@ -23,9 +23,8 @@ import { getDirectoryListingSlug } from "../lib/directory-listing-slugs";
 import {
   formatEcosystemListingCount,
   getListingsForCategoryBranch,
-  pickListingImageForCategoryBranch,
 } from "../lib/ecosystem-listings";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildCategoryOgImageUrl, buildRouteOgMeta } from "../lib/og-meta";
 
 export const Route = createFileRoute("/_header-layout/ecosystems/$app/")({
   loader: async ({ context, params }) => {
@@ -46,13 +45,16 @@ export const Route = createFileRoute("/_header-layout/ecosystems/$app/")({
     }
 
     const { category, listings } = data;
-    const heroImage = pickListingImageForCategoryBranch(category.id, listings);
 
     return {
       app: params.app,
       ogTitle: `${category.label} ecosystem | at-store`,
       ogDescription: category.description,
-      ogImage: heroImage,
+      ogImage: buildCategoryOgImageUrl({
+        categoryId: category.id,
+        label: `${category.label} ecosystem`,
+        count: listings.length,
+      }),
     };
   },
   head: ({ loaderData }) =>

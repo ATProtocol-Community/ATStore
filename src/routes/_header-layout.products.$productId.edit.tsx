@@ -21,7 +21,7 @@ import { blobToBase64 } from "../lib/blob-to-base64";
 import { isCommunityOnlyListing } from "../lib/community-listing";
 import { getDirectoryListingSlug } from "../lib/directory-listing-slugs";
 import { isGameOnlyListing } from "../lib/game-listing";
-import { buildRouteOgMeta } from "../lib/og-meta";
+import { buildRouteOgMeta, getListingOgImage } from "../lib/og-meta";
 
 const editListingSearchSchema = z.object({
   from: z.literal("manage").optional(),
@@ -114,7 +114,7 @@ export const Route = createFileRoute(
       ogDescription:
         listing.tagline ||
         `Update the listing for ${listing.name} on at-store.`,
-      ogImage: listing.heroImageUrl || null,
+      ogImage: getListingOgImage(listing),
     };
   },
   head: ({ loaderData }) =>

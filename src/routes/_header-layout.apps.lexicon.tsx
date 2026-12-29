@@ -70,7 +70,7 @@ export const Route = createFileRoute("/_header-layout/apps/lexicon")({
             ),
           )
         : null;
-    const baseOg = `Verified apps that advertise overlapping OAuth scope vocabulary for ${headline} (${kind.toLowerCase()}). ${String(data.count)} listing${data.count === 1 ? "" : "s"}.`;
+    const baseOg = `${String(data.count)} app${data.count === 1 ? "" : "s"} that work with ${headline}.`;
     const ogDescription = lexiconRecordDescription?.trim()
       ? `${lexiconRecordDescription.trim()} ${baseOg}`
       : baseOg;

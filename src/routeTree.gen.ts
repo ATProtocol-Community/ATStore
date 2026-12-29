@@ -20,6 +20,7 @@ import { Route as OgTagRouteImport } from './routes/og.tag'
 import { Route as OgStatsRouteImport } from './routes/og.stats'
 import { Route as OgReviewRouteImport } from './routes/og.review'
 import { Route as OgProfileRouteImport } from './routes/og.profile'
+import { Route as OgAppRouteImport } from './routes/og.app'
 import { Route as ApiStatsDotjsonRouteImport } from './routes/api.stats[.]json'
 import { Route as HeaderLayoutStatsRouteImport } from './routes/_header-layout.stats'
 import { Route as HeaderLayoutSearchRouteImport } from './routes/_header-layout.search'
@@ -120,6 +121,11 @@ const OgReviewRoute = OgReviewRouteImport.update({
 const OgProfileRoute = OgProfileRouteImport.update({
   id: '/og/profile',
   path: '/og/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OgAppRoute = OgAppRouteImport.update({
+  id: '/og/app',
+  path: '/og/app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiStatsDotjsonRoute = ApiStatsDotjsonRouteImport.update({
@@ -400,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof HeaderLayoutSearchRoute
   '/stats': typeof HeaderLayoutStatsRoute
   '/api/stats.json': typeof ApiStatsDotjsonRoute
+  '/og/app': typeof OgAppRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
   '/og/stats': typeof OgStatsRoute
@@ -458,6 +465,7 @@ export interface FileRoutesByTo {
   '/search': typeof HeaderLayoutSearchRoute
   '/stats': typeof HeaderLayoutStatsRoute
   '/api/stats.json': typeof ApiStatsDotjsonRoute
+  '/og/app': typeof OgAppRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
   '/og/stats': typeof OgStatsRoute
@@ -517,6 +525,7 @@ export interface FileRoutesById {
   '/_header-layout/search': typeof HeaderLayoutSearchRoute
   '/_header-layout/stats': typeof HeaderLayoutStatsRoute
   '/api/stats.json': typeof ApiStatsDotjsonRoute
+  '/og/app': typeof OgAppRoute
   '/og/profile': typeof OgProfileRoute
   '/og/review': typeof OgReviewRoute
   '/og/stats': typeof OgStatsRoute
@@ -578,6 +587,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/stats'
     | '/api/stats.json'
+    | '/og/app'
     | '/og/profile'
     | '/og/review'
     | '/og/stats'
@@ -636,6 +646,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/stats'
     | '/api/stats.json'
+    | '/og/app'
     | '/og/profile'
     | '/og/review'
     | '/og/stats'
@@ -694,6 +705,7 @@ export interface FileRouteTypes {
     | '/_header-layout/search'
     | '/_header-layout/stats'
     | '/api/stats.json'
+    | '/og/app'
     | '/og/profile'
     | '/og/review'
     | '/og/stats'
@@ -750,6 +762,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   DotwellKnownDidDotjsonRoute: typeof DotwellKnownDidDotjsonRoute
   ApiStatsDotjsonRoute: typeof ApiStatsDotjsonRoute
+  OgAppRoute: typeof OgAppRoute
   OgProfileRoute: typeof OgProfileRoute
   OgReviewRoute: typeof OgReviewRoute
   OgStatsRoute: typeof OgStatsRoute
@@ -840,6 +853,13 @@ declare module '@tanstack/react-router' {
       path: '/og/profile'
       fullPath: '/og/profile'
       preLoaderRoute: typeof OgProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/og/app': {
+      id: '/og/app'
+      path: '/og/app'
+      fullPath: '/og/app'
+      preLoaderRoute: typeof OgAppRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/stats.json': {
@@ -1325,6 +1345,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   DotwellKnownDidDotjsonRoute: DotwellKnownDidDotjsonRoute,
   ApiStatsDotjsonRoute: ApiStatsDotjsonRoute,
+  OgAppRoute: OgAppRoute,
   OgProfileRoute: OgProfileRoute,
   OgReviewRoute: OgReviewRoute,
   OgStatsRoute: OgStatsRoute,
