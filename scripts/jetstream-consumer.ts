@@ -10,6 +10,7 @@
  *   JETSTREAM_CURSOR_FLUSH_SEC=5      (how often the in-memory cursor is persisted)
  *   JETSTREAM_VERBOSE=1             (extra ingest_processed lines for debugging)
  *   JETSTREAM_STATS_INTERVAL_SEC=60 (periodic summary line; set 0 to disable)
+ *   JETSTREAM_SILENCE_SEC=60        (reconnect if the socket delivers nothing for this long)
  *   JETSTREAM_STALL_SEC=300         (exit so the platform restarts us if no event finishes processing in this long)
  *   JETSTREAM_STATEMENT_TIMEOUT_MS=60000 (Postgres statement_timeout for this process)
  *
@@ -128,6 +129,8 @@ type Stats = {
   maxQueueDepth: number;
   /** Times the socket was paused because the backlog hit the high-water mark. */
   backpressurePauses: number;
+  /** Times a connection was dropped because it stopped delivering. */
+  silentReconnects: number;
 };
 
 function createStats(): Stats {
@@ -147,6 +150,7 @@ function createStats(): Stats {
     ingestErrors: 0,
     maxQueueDepth: 0,
     backpressurePauses: 0,
+    silentReconnects: 0,
   };
 }
 
@@ -230,6 +234,7 @@ function logStatsSummary(stats: Stats) {
     ingestErrors: stats.ingestErrors,
     maxQueueDepth: stats.maxQueueDepth,
     backpressurePauses: stats.backpressurePauses,
+    silentReconnects: stats.silentReconnects,
     rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
     heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
   });
@@ -318,6 +323,13 @@ async function main() {
     statsTimer.unref?.();
   }
 
+  /**
+   * The firehose never pauses for this long, so silence means the connection is dead. It can die
+   * without a `close` event, and relying on the watchdog's exit instead kept the watcher down from
+   * 2026-12-14 to 2026-12-27, when Railway stopped restarting it.
+   */
+  const silenceMs = positiveIntEnv("JETSTREAM_SILENCE_SEC", 60) * 1000;
+
   const connect = () => {
     const url = buildJetstreamUrl(lastCursor);
     log("info", "connecting", {
@@ -325,7 +337,7 @@ async function main() {
       resumeCursorTimeUs: lastCursor ?? null,
     });
 
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, { handshakeTimeout: 30_000 });
 
     /**
      * Events are drained one at a time rather than spawning a handler per frame:
@@ -337,6 +349,8 @@ async function main() {
     let draining = false;
     let paused = false;
     let closed = false;
+    /** Last time the socket delivered something, or could start to. */
+    let lastFrameAt = Date.now();
     const depth = () => queue.length - head;
 
     const processLine = async (line: string) => {
@@ -384,6 +398,7 @@ async function main() {
           await processLine(line);
           if (paused && !closed && depth() <= QUEUE_LOW_WATER) {
             paused = false;
+            lastFrameAt = Date.now();
             ws.resume();
           }
         }
@@ -403,6 +418,7 @@ async function main() {
 
     ws.on("message", (data: WebSocket.RawData) => {
       stats.messages += 1;
+      lastFrameAt = Date.now();
       queue.push(rawDataToString(data));
       const pending = depth();
       if (pending > stats.maxQueueDepth) stats.maxQueueDepth = pending;
@@ -415,23 +431,40 @@ async function main() {
       void drain();
     });
 
-    ws.on("close", (code, reason) => {
+    /** Drops this connection and schedules the next one; runs once per connection. */
+    const reconnect = (msg: string, extra: Record<string, unknown>) => {
+      if (closed) return;
       // Unprocessed lines never advanced the cursor, so they replay on reconnect.
       closed = true;
+      clearInterval(silenceTimer);
       queue = [];
       head = 0;
-      const reasonStr =
-        typeof reason === "string" ? reason : (reason?.toString?.() ?? "");
-      log("warn", "websocket_closed", {
-        code,
-        reason: reasonStr || "(none)",
-        reconnectInMs: reconnectDelayMs,
-      });
+      log("warn", msg, { ...extra, reconnectInMs: reconnectDelayMs });
       if (!shouldRun) return;
       setTimeout(() => {
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 120_000);
         connect();
       }, reconnectDelayMs);
+    };
+
+    const silenceTimer = setInterval(() => {
+      const silentMs = Date.now() - lastFrameAt;
+      // While paused, silence is our own doing.
+      if (paused || silentMs < silenceMs) return;
+      stats.silentReconnects += 1;
+      reconnect("websocket_silent", {
+        silentSec: Math.round(silentMs / 1000),
+        readyState: ws.readyState,
+      });
+      ws.terminate();
+    }, 5000);
+    silenceTimer.unref?.();
+
+    ws.on("close", (code, reason) => {
+      reconnect("websocket_closed", {
+        code,
+        reason: reason.toString() || "(none)",
+      });
     });
 
     ws.on("error", (err) => {
@@ -444,8 +477,8 @@ async function main() {
   connect();
 
   /**
-   * Stall watchdog. If nothing has been processed for a while — a hung query, a socket that
-   * stopped delivering without closing — exit non-zero so Railway's ON_FAILURE policy restarts
+   * Stall watchdog, for what reconnecting can't fix. If nothing has been processed for a while
+   * (e.g. a hung query), exit non-zero so Railway's ON_FAILURE policy restarts
    * the service. Unprocessed events replay from the saved cursor, so nothing is lost as long as
    * the restart happens within Jetstream's ~1 day replay window.
    */
